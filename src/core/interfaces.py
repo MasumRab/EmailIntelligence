@@ -43,7 +43,9 @@ class IConstitutionalAnalyzer(ABC):
     """
 
     @abstractmethod
-    async def analyze_constitutional_compliance(self, code: str, context: Dict[str, Any]) -> Any:
+    async def analyze_constitutional_compliance(
+        self, code: str, context: Dict[str, Any]
+    ) -> Any:
         """
         Analyze code for constitutional compliance.
 

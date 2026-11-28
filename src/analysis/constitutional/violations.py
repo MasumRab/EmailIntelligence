@@ -10,6 +10,7 @@ from dataclasses import dataclass
 @dataclass
 class RequirementViolation:
     """Represents a constitutional requirement violation."""
+
     rule_id: str
     description: str
     severity: RiskLevel

@@ -3,6 +3,7 @@ Conflict Models
 
 Defines data models for conflict representation and analysis.
 """
+
 from enum import Enum
 from dataclasses import dataclass
 from typing import List, Dict, Any, Optional
@@ -10,6 +11,7 @@ from typing import List, Dict, Any, Optional
 
 class ConflictTypeExtended(Enum):
     """Extended types of conflicts"""
+
     CONTENT = "content"
     MERGE = "merge"
     FILE_DELETE = "file_delete"
@@ -22,6 +24,7 @@ class ConflictTypeExtended(Enum):
 
 class RiskLevel(Enum):
     """Risk levels for conflicts"""
+
     LOW = "low"
     MEDIUM = "medium"
     HIGH = "high"
@@ -31,6 +34,7 @@ class RiskLevel(Enum):
 @dataclass
 class ConflictBlock:
     """Represents a single conflict block in a file"""
+
     start_line: int
     end_line: int
     conflict_type: ConflictTypeExtended
@@ -43,6 +47,7 @@ class ConflictBlock:
 @dataclass
 class Conflict:
     """Represents a git conflict"""
+
     file_path: str
     conflict_blocks: List[ConflictBlock]
     conflict_type: ConflictTypeExtended
@@ -60,6 +65,7 @@ class Conflict:
 @dataclass
 class AnalysisResult:
     """Result of constitutional analysis"""
+
     compliance_score: float
     violations: List[str]
     recommendations: List[str]
@@ -69,6 +75,7 @@ class AnalysisResult:
 @dataclass
 class ResolutionStrategy:
     """Strategy for resolving conflicts"""
+
     strategy_type: str
     steps: List[Dict[str, Any]]
     estimated_time: int
@@ -78,6 +85,7 @@ class ResolutionStrategy:
 @dataclass
 class ValidationResult:
     """Result of validation"""
+
     is_valid: bool
     errors: List[str]
     warnings: List[str]
@@ -87,6 +95,7 @@ class ValidationResult:
 @dataclass
 class ResolutionPlan:
     """Plan for resolving conflicts"""
+
     conflicts: List[Conflict]
     strategy: ResolutionStrategy
     validation_result: ValidationResult

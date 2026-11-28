@@ -13,6 +13,7 @@ import subprocess
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
+
 CATEGORY_ORDER = ["feat", "fix", "chore", "build", "ci", "docs", "style"]
 
 
@@ -111,8 +112,7 @@ class CommitClassifier:
         if any(k in text for k in ("security", "auth", "token", "cve", "password")):
             risk = "critical"
         elif any(
-            k in text
-            for k in ("database", "migrat", "schema", "breaking", "refactor")
+            k in text for k in ("database", "migrat", "schema", "breaking", "refactor")
         ):
             risk = "high"
         elif category in ("fix", "perf"):

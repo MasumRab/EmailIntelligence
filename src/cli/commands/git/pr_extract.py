@@ -7,8 +7,7 @@ Ported from feat-v2.0-pr:scripts/extract-orchestration-changes.sh.
 
 import subprocess
 from argparse import Namespace
-from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from ..interface import Command
 
@@ -104,7 +103,9 @@ class OrchExtractCommand(Command):
             ["git", "diff", "--name-only", f"{base}...{source}"],
             capture_output=True, text=True, check=True
         )
-        return result.stdout.strip().split("\n")
+        # An empty diff yields [""], which is truthy -- the caller's
+        # "No changes found" branch could never be reached.
+        return [line for line in result.stdout.strip().split("\n") if line]
 
     def _create_extraction_branch(self, base: str, source: str, target: str, files: List[str]) -> None:
         """Create a new branch and cherry-pick specific file changes."""
