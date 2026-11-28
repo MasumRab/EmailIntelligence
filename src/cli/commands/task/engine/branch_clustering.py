@@ -97,8 +97,14 @@ class BranchAnalyzer:
                     (ast.FunctionDef, getattr(ast, "AsyncFunctionDef", type(None))),
                 ):
                     result["functions"].append(node.name)
+                    doc = ast.get_docstring(node)
+                    if doc:
+                        result["docstrings"].append(doc)
                 elif isinstance(node, ast.ClassDef):
                     result["classes"].append(node.name)
+                    doc = ast.get_docstring(node)
+                    if doc:
+                        result["docstrings"].append(doc)
                 elif isinstance(node, ast.Import):
                     for name in node.names:
                         result["imports"].append(name.name)
@@ -111,7 +117,9 @@ class BranchAnalyzer:
                 ast.dump(tree, annotate_fields=False, include_attributes=False)
             )
         except SyntaxError:
-            return None
+            # Invalid Python: return the partial feature record, never None
+            # (consumers index the dict's keys directly).
+            return result
 
         if HAVE_LIBCST:
             try:
@@ -143,11 +151,6 @@ class BranchAnalyzer:
                 visitor = SemanticVisitor()
                 cst_tree.visit(visitor)
                 result["comments"] = visitor.comments
-                # Enhance with deep semantic extraction
-                if visitor.functions:
-                    result["functions"].extend(visitor.functions)
-                if visitor.classes:
-                    result["classes"].extend(visitor.classes)
             except SyntaxError as e:
                 # Invalid syntax - skip CST parsing but log
                 import logging
