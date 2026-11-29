@@ -15,22 +15,22 @@ NC='\033[0m'
 
 print_status() {
     local clean_msg=$(printf '%q' "$1")
-    printf "%b[INFO]%b %s\n" "${BLUE}" "${NC}" "${clean_msg}"
+    printf "%b%s\n" "${BLUE}[INFO]${NC} " "${clean_msg}"
 }
 
 print_success() {
     local clean_msg=$(printf '%q' "$1")
-    printf "%b[SUCCESS]%b %s\n" "${GREEN}" "${NC}" "${clean_msg}"
+    printf "%b%s\n" "${GREEN}[SUCCESS]${NC} " "${clean_msg}"
 }
 
 print_warning() {
     local clean_msg=$(printf '%q' "$1")
-    printf "%b[WARNING]%b %s\n" "${YELLOW}" "${NC}" "${clean_msg}"
+    printf "%b%s\n" "${YELLOW}[WARNING]${NC} " "${clean_msg}"
 }
 
 print_error() {
     local clean_msg=$(printf '%q' "$1")
-    printf "%b[ERROR]%b %s\n" "${RED}" "${NC}" "${clean_msg}"
+    printf "%b%s\n" "${RED}[ERROR]${NC} " "${clean_msg}"
 }
 
 # Check if we're in the project root
