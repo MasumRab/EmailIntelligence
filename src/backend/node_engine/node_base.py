@@ -23,6 +23,8 @@ except ImportError:
     nx = None
 
 
+_UNSET = object()
+
 class DataType(Enum):
     """Enum for supported data types in node connections."""
 
@@ -34,7 +36,35 @@ class DataType(Enum):
     NUMBER = "number"
     STRING = "string"
     OBJECT = "object"
+    LIST = "list"
+    DICT = "dict"
     ANY = "any"  # For dynamic typing when specific type is not known
+
+
+class GenericType:
+    """Represents a generic type with type parameters (e.g., List[String])."""
+
+    def __init__(
+        self,
+        base_type: DataType,
+        type_parameters: List[Union[DataType, "GenericType"]],
+    ):
+        self.base_type = base_type
+        self.type_parameters = type_parameters
+
+    def __repr__(self):
+        params = [
+            p.value if isinstance(p, DataType) else str(p) for p in self.type_parameters
+        ]
+        return f"{self.base_type.value}[{', '.join(params)}]"
+
+    def __eq__(self, other):
+        if not isinstance(other, GenericType):
+            return False
+        return (
+            self.base_type == other.base_type
+            and self.type_parameters == other.type_parameters
+        )
 
 
 
@@ -56,14 +86,19 @@ class SecurityContext:
 
 
 class NodePort:
-    """Defines an input or output port for a node."""
+    """Defines an input or output port for a node.
+
+    If `required=False`, `default_value` can optionally provide a default when omitted.
+    """
 
     def __init__(
         self,
         name: str,
-        data_type: Union[DataType, List[DataType]],
+        data_type: Union[DataType, GenericType, List[Union[DataType, GenericType]]],
         required: bool = True,
         description: str = "",
+        *,
+        default_value: Any = _UNSET,
     ):
         self.name = name
         if isinstance(data_type, list):
@@ -74,9 +109,13 @@ class NodePort:
             self.allowed_types = [data_type]
         self.required = required
         self.description = description
+        self.default_value = default_value
+        if self.required and self.default_value is not _UNSET:
+            raise ValueError(f"required port '{self.name}' cannot declare a default_value; set required=False or remove the default")
 
     def __repr__(self):
-        return f"NodePort(name='{self.name}', data_type={self.data_type}, allowed_types={self.allowed_types}, required={self.required})"
+        def_val_str = "<unset>" if self.default_value is _UNSET else repr(self.default_value)
+        return f"NodePort(name='{self.name}', data_type={self.data_type}, allowed_types={self.allowed_types}, required={self.required}, default_value={def_val_str})"
 
 
 class Connection:
@@ -176,12 +215,19 @@ class BaseNode(ABC):
 
         return {"valid": len(errors) == 0, "errors": errors}
 
+    def _apply_input_defaults(self):
+        """Apply default values to optional input ports if they are not already set."""
+        for port in self.input_ports:
+            if port.default_value is not _UNSET and port.name not in self.inputs:
+                self.inputs[port.name] = port.default_value
+
     def set_input(self, port_name: str, value: Any):
         """Set an input value for the node."""
         self.inputs[port_name] = value
 
     def set_inputs(self, inputs: Dict[str, Any]):
         """Set multiple input values at once."""
+        self._apply_input_defaults()
         self.inputs.update(inputs)
 
     def get_node_info(self) -> Dict[str, Any]:
@@ -195,7 +241,7 @@ class BaseNode(ABC):
                 {
                     "name": port.name,
                     "type": port.data_type.value,
-                    "allowed_types": [t.value for t in port.allowed_types],
+                    "allowed_types": [t.value if isinstance(t, DataType) else str(t) for t in port.allowed_types],
                     "required": port.required,
                     "description": port.description,
                 }
@@ -205,7 +251,7 @@ class BaseNode(ABC):
                 {
                     "name": port.name,
                     "type": port.data_type.value,
-                    "allowed_types": [t.value for t in port.allowed_types],
+                    "allowed_types": [t.value if isinstance(t, DataType) else str(t) for t in port.allowed_types],
                     "required": port.required,  # All outputs are required by definition
                     "description": port.description,
                 }
