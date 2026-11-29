@@ -11,12 +11,12 @@ import logging
 import os
 import re
 import sqlite3
-from collections import Counter, defaultdict
+from collections import Counter
 from dataclasses import dataclass
-from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional, Set
+from datetime import datetime
+from typing import Any, Dict, List, Optional
 
-from src.core.security import sanitize_filename, sanitize_path
+from src.core.security import PathValidator
 
 # Define paths for data storage
 # Use the project's data directory for database files to avoid cluttering the root
@@ -111,14 +111,11 @@ class SmartFilterManager:
             db_path = DEFAULT_DB_PATH
         elif not os.path.isabs(db_path):
             # Secure path validation to prevent directory traversal
-            filename = sanitize_filename(os.path.basename(db_path))
+            filename = PathValidator.sanitize_filename(os.path.basename(db_path))
             db_path = os.path.join(DATA_DIR, filename)
 
         # Validate the final path
-        sanitized = sanitize_path(db_path, DATA_DIR)
-        if not sanitized:
-            raise ValueError(f"Invalid or unsafe database path: {db_path}")
-        self.db_path = str(sanitized)
+        self.db_path = str(PathValidator.validate_and_resolve_db_path(db_path, DATA_DIR))
         self.logger = logging.getLogger(__name__)
         self.conn = None
         if self.db_path == ":memory:":

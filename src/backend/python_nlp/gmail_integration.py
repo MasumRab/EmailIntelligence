@@ -13,11 +13,9 @@ import hashlib
 import json
 import logging
 import os
-import re
 import sqlite3
 import time
 from collections import deque
-from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -29,7 +27,7 @@ from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 
-from src.core.security import sanitize_path
+from src.core.security import PathValidator
 
 load_dotenv()
 
@@ -148,10 +146,9 @@ class EmailCache:
     def __init__(self, cache_path: str = str(DEFAULT_CACHE_PATH)):
         """Initializes the EmailCache."""
         # Secure path validation
-        sanitized = sanitize_path(cache_path, Path(cache_path).parent)
-        if not sanitized:
-            raise ValueError(f"Invalid or unsafe cache path: {cache_path}")
-        self.cache_path = str(sanitized)
+        self.cache_path = str(
+            PathValidator.validate_and_resolve_db_path(cache_path, Path(cache_path).parent)
+        )
         self.conn = sqlite3.connect(self.cache_path, check_same_thread=False)
         self._init_cache()
 
