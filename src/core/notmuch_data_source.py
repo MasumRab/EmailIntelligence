@@ -7,12 +7,9 @@ with AI analysis, smart filtering, and tagging functionality.
 
 import asyncio
 import logging
-from typing import Any, Dict, List, Optional, TYPE_CHECKING
+from typing import Any, Dict, List, Optional
 from datetime import datetime
 import email
-
-if TYPE_CHECKING:
-    from .database import DatabaseManager
 
 # Import notmuch only when needed to allow import in environments without it
 try:
@@ -29,9 +26,9 @@ from .smart_filter_manager import SmartFilterManager
 from .ai_engine import ModernAIEngine
 from .performance_monitor import log_performance
 from .enhanced_error_reporting import (
-    log_error, 
-    ErrorSeverity, 
-    ErrorCategory, 
+    log_error,
+    ErrorSeverity,
+    ErrorCategory,
     create_error_context
 )
 from .security import PathValidator
