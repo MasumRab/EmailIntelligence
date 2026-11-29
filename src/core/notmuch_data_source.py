@@ -26,9 +26,9 @@ from .smart_filter_manager import SmartFilterManager
 from .ai_engine import ModernAIEngine
 from .performance_monitor import log_performance
 from .enhanced_error_reporting import (
-    log_error, 
-    ErrorSeverity, 
-    ErrorCategory, 
+    log_error,
+    ErrorSeverity,
+    ErrorCategory,
     create_error_context
 )
 from .security import PathValidator
@@ -44,7 +44,7 @@ class NotmuchDataSource(DataSource):
     along with AI-powered analysis and smart filtering.
     """
 
-    def __init__(self, db_path: Optional[str] = None, db_manager: Optional[Any] = None):
+    def __init__(self, db_path: Optional[str] = None, db_manager: Optional['DatabaseManager'] = None):
         # Validate the database path for security if provided
         if db_path is not None:
             try:

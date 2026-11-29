@@ -6,49 +6,51 @@ FastAPI Backend for Gmail AI Email Management
 Unified Python backend with optimized performance and integrated NLP
 """
 
-import json  # noqa: E402
-import logging  # noqa: E402
-import os  # noqa: E402
-import threading  # noqa: E402
-import time  # noqa: E402
-import uuid  # noqa: E402
-from collections import defaultdict  # noqa: E402
-from datetime import datetime, timedelta  # noqa: E402
+import json
+import logging
+import os
+import threading
+import time
+import uuid
+from collections import defaultdict
+from datetime import datetime, timedelta
 
-from fastapi import FastAPI, HTTPException, Request, status  # noqa: E402
-from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
-from fastapi.responses import JSONResponse  # noqa: E402
-from pydantic import ValidationError  # noqa: E402
-from starlette.middleware.base import BaseHTTPMiddleware  # noqa: E402
+from fastapi import FastAPI, HTTPException, Request, status, Depends
+from fastapi.security import OAuth2PasswordRequestForm
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from pydantic import ValidationError
+from starlette.middleware.base import BaseHTTPMiddleware
 
-from src.backend.python_nlp.gmail_service import GmailAIService  # noqa: E402
+from src.backend.python_nlp.gmail_service import GmailAIService
 
 # Removed: from .smart_filters import EmailFilter (as per instruction)
-from src.backend.python_nlp.smart_filters import SmartFilterManager  # noqa: E402
-from src.core.auth import authenticate_user  # noqa: E402
+from src.backend.python_nlp.smart_filters import SmartFilterManager
+from src.core.auth import authenticate_user
 
-from ..plugins.plugin_manager import plugin_manager  # noqa: E402
-from . import (  # noqa: E402
-    action_routes,
+from ..plugins.plugin_manager import plugin_manager
+from . import (
     ai_routes,
     category_routes,
     dashboard_routes,
     email_routes,
-    filter_routes,
     gmail_routes,
     model_routes,
     performance_routes,
     training_routes,
     workflow_routes,
 )
-from .ai_engine import AdvancedAIEngine  # noqa: E402
-from .auth import create_access_token  # noqa: E402
-from .database import db_manager  # noqa: E402
-from .exceptions import AppException, BaseAppException  # noqa: E402
+from .ai_engine import AdvancedAIEngine
+from .auth import create_access_token
+from .exceptions import AppException, BaseAppException
+from .database import get_db
+db_manager = None
 
 # Import new components
-from .model_manager import model_manager  # noqa: E402
+from .model_manager import ModelManager  # noqa: E402
 from .performance_monitor import performance_monitor  # noqa: E402
+
+model_manager = ModelManager()
 from .settings import settings  # noqa: E402
 
 # Configure logging
@@ -92,7 +94,7 @@ class ErrorHandlingMiddleware(BaseHTTPMiddleware):
                 elif isinstance(exc, ValidationError):
                     status_code = 422
                 else:
-                    status_code = 500 # Default to 500 for unhandled exceptions
+                    status_code = 500  # Default to 500 for unhandled exceptions
 
             # Format error response consistently
             if isinstance(exc, (AppException, BaseAppException)):
@@ -248,7 +250,9 @@ if os.getenv("NODE_ENV") in ["production", "staging"]:
 gmail_service = GmailAIService()  # Used by gmail_routes
 filter_manager = SmartFilterManager()  # Used by filter_routes
 ai_engine = AdvancedAIEngine(model_manager)  # Used by email_routes, action_routes
-performance_monitor = performance_monitor  # Used by all routes via @performance_monitor.track
+performance_monitor = (
+    performance_monitor  # Used by all routes via @performance_monitor.track
+)
 
 from .routes.v1.category_routes import router as category_router_v1  # noqa: E402
 
@@ -263,12 +267,10 @@ app.include_router(category_router_v1, prefix="/api/v1", tags=["categories-v1"])
 app.include_router(email_routes.router)
 app.include_router(category_routes.router)
 app.include_router(gmail_routes.router)
-app.include_router(filter_routes.router)
 app.include_router(training_routes.router)
 app.include_router(workflow_routes.router)
 app.include_router(model_routes.router)
 app.include_router(performance_routes.router)
-app.include_router(action_routes.router)
 app.include_router(dashboard_routes.router)
 app.include_router(ai_routes.router)
 
@@ -285,7 +287,9 @@ app.include_router(workflow_router, prefix="", tags=["workflows"])
 # Include advanced workflow routes (will use node-based system)
 from .advanced_workflow_routes import router as advanced_workflow_router  # noqa: E402
 
-app.include_router(advanced_workflow_router, prefix="/api/workflows", tags=["advanced-workflows"])
+app.include_router(
+    advanced_workflow_router, prefix="/api/workflows", tags=["advanced-workflows"]
+)
 
 # Include node-based workflow routes
 from .node_workflow_routes import router as node_workflow_router  # noqa: E402
@@ -294,7 +298,9 @@ app.include_router(node_workflow_router, prefix="/api/nodes", tags=["node-workfl
 
 # Initialize workflow manager instance (using the node-based workflow manager)
 try:
-    from src.backend.node_engine.workflow_manager import workflow_manager as node_workflow_manager
+    from src.backend.node_engine.workflow_manager import (
+        workflow_manager as node_workflow_manager,
+    )
 
     workflow_manager_instance = node_workflow_manager
 except ImportError:
@@ -307,12 +313,11 @@ except ImportError:
 
 # Authentication endpoints
 @app.post("/token")
-async def login(username: str, password: str):
+async def login(form_data: OAuth2PasswordRequestForm = Depends()):
     """Login endpoint to get access token"""
     # Use the new authentication system
-    from .database import get_db
     db = await get_db()
-    user = await authenticate_user(username, password, db)
+    user = await authenticate_user(form_data.username, form_data.password, db)
 
     if not user:
         raise HTTPException(
@@ -330,7 +335,9 @@ async def login(username: str, password: str):
         # Use a default if settings are not available
         access_token_expires = timedelta(minutes=30)
 
-    access_token = create_access_token(data={"sub": username}, expires_delta=access_token_expires)
+    access_token = create_access_token(
+        data={"sub": form_data.username}, expires_delta=access_token_expires
+    )
     return {"access_token": access_token, "token_type": "bearer"}
 
 
@@ -347,7 +354,8 @@ async def health_check(request: Request):
             "version": settings.app_version,
             "app_name": settings.app_name,
         }
-    except (ValueError, RuntimeError, OSError) as e:  # Specific exceptions for health check
+    except Exception as e:  # pylint: disable=broad-except
+        # Specific exceptions for health check
         logger.error(  # Simple log for health check itself
             json.dumps(
                 {
@@ -373,15 +381,17 @@ async def health_check(request: Request):
 async def get_error_stats():
     """Get error statistics for monitoring."""
     with error_lock:
-        return {"error_counts": dict(error_counts), "total_errors": sum(error_counts.values())}
+        return {
+            "error_counts": dict(error_counts),
+            "total_errors": sum(error_counts.values()),
+        }
 
 
 if __name__ == "__main__":
     import uvicorn
-
-port = int(os.getenv("PORT", 8000))
-env = os.getenv("NODE_ENV", "development")
-host = os.getenv("HOST", "127.0.0.1" if env == "development" else "0.0.0.0")
-reload = env == "development"
-# Use string app path to support reload
-uvicorn.run("main:app", host=host, port=port, reload=reload, log_level="info")
+    port = int(os.getenv("PORT", 8000))
+    env = os.getenv("NODE_ENV", "development")
+    host = os.getenv("HOST", "127.0.0.1" if env == "development" else "0.0.0.0")
+    reload = env == "development"
+    # Use string app path to support reload
+    uvicorn.run("main:app", host=host, port=port, reload=reload, log_level="info")

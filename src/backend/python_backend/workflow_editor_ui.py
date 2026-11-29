@@ -9,7 +9,6 @@ node-based workflows, inspired by ComfyUI's interface design.
 """
 
 import json
-from backend.node_engine.workflow_engine import initialize_workflow_system
 
 import gradio as gr
 
@@ -17,6 +16,13 @@ from backend.node_engine.node_base import Workflow
 from backend.node_engine.workflow_manager import get_workflow_manager
 from backend.plugins.plugin_manager import plugin_manager
 
+# Try to import security manager if available
+try:
+
+
+    security_manager_available = True
+except ImportError:
+    security_manager_available = False
 
 
 def create_workflow_editor_ui():
@@ -312,7 +318,7 @@ def create_advanced_workflow_ui():
 
 
 # Initialize the workflow system when this module is loaded
-initialize_workflow_system()
+
 
 if __name__ == "__main__":
     # For testing the workflow editor UI

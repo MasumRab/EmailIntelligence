@@ -1,43 +1,40 @@
-from .data.data_source import DataSource  # noqa: E402
 """
 Database management for the Email Intelligence Platform.
 JSON file storage implementation with in-memory caching and indexing.
 """
 
-import asyncio  # noqa: E402
-import gzip  # noqa: E402
-import itertools  # noqa: E402
-import json  # noqa: E402
-import logging  # noqa: E402
-import os  # noqa: E402
-from datetime import datetime, timezone  # noqa: E402
-from functools import partial  # noqa: E402
-from typing import Any, Dict, List, Literal, Optional  # noqa: E402
+import asyncio
+import gzip
+import itertools
+import json
+import logging
+import os
+from datetime import datetime, timezone
+from functools import partial
+from typing import Any, Dict, List, Literal, Optional
 
 # NOTE: These dependencies will be moved to the core framework as well.
 # For now, we are assuming they will be available in the new location.
-from .performance_monitor import log_performance  # noqa: E402
-from .enhanced_caching import EnhancedCachingManager  # noqa: E402
-from .enhanced_error_reporting import (  # noqa: E402
+from .performance_monitor import log_performance
+from .enhanced_caching import EnhancedCachingManager
+from .enhanced_error_reporting import (
     log_error,
     ErrorSeverity,
     ErrorCategory,
     create_error_context
 )
-from .constants import DEFAULT_CATEGORY_COLOR  # noqa: E402
-from .security import validate_path_safety  # noqa: E402
+from .constants import DEFAULT_CATEGORY_COLOR
+from .security import validate_path_safety
 
 logger = logging.getLogger(__name__)
 
 # Globalized data directory at the project root
-DATA_DIR = "data"
+DATA_DIR = os.getenv("DATA_DIR", "data")
 EMAIL_CONTENT_DIR = os.path.join(DATA_DIR, "email_content")
 EMAILS_FILE = os.path.join(DATA_DIR, "emails.json.gz")
 CATEGORIES_FILE = os.path.join(DATA_DIR, "categories.json.gz")
 USERS_FILE = os.path.join(DATA_DIR, "users.json.gz")
 
-# TODO(P1, 6h): Refactor global state management to use dependency injection
-# TODO(P2, 4h): Make data directory configurable via environment variables or settings
 
 # Data types
 DATA_TYPE_EMAILS = "emails"
@@ -101,6 +98,8 @@ class DatabaseConfig:
         os.makedirs(self.email_content_dir, exist_ok=True)
 
 
+# Import DataSource locally to avoid circular imports
+from .data.data_source import DataSource  # noqa: E402
 
 class DatabaseManager(DataSource):
     """Optimized async database manager with in-memory caching, write-behind,
@@ -170,6 +169,11 @@ class DatabaseManager(DataSource):
 
     def _get_email_content_path(self, email_id: int) -> str:
         """Returns the path for an individual email's content file."""
+        try:
+            email_id = int(email_id)
+        except (ValueError, TypeError):
+            raise ValueError(f"Invalid email_id format: {email_id}")
+
         return os.path.join(self.email_content_dir, f"{email_id}.json.gz")
 
     def _read_content_sync(self, content_path: str) -> Dict[str, Any]:
@@ -194,29 +198,34 @@ class DatabaseManager(DataSource):
             full_email.update(cached_content)
             return full_email
 
+        if email_id not in self._content_available_index:
+            return full_email
+
         content_path = self._get_email_content_path(email_id)
-        if os.path.exists(content_path):
-            try:
-                with gzip.open(content_path, "rt", encoding="utf-8") as f:
-                    heavy_data = await asyncio.to_thread(json.load, f)
-                    full_email.update(heavy_data)
-                    
-                    # Cache the content
-                    self.caching_manager.put_email_content(email_id, heavy_data)
-            except (IOError, json.JSONDecodeError) as e:
-                error_context = create_error_context(
-                    component="DatabaseManager",
-                    operation="_load_and_merge_content",
-                    additional_context={"email_id": email_id, "content_path": content_path}
-                )
-                error_id = log_error(
-                    e,
-                    severity=ErrorSeverity.WARNING,
-                    category=ErrorCategory.DATA,
-                    context=error_context,
-                    details={"error_type": type(e).__name__}
-                )
-                logger.error(f"Error loading content for email {email_id}: {e}. Error ID: {error_id}")
+        try:
+            with gzip.open(content_path, "rt", encoding="utf-8") as f:
+                heavy_data = await asyncio.to_thread(json.load, f)
+                full_email.update(heavy_data)
+
+                # Cache the content
+                self.caching_manager.put_email_content(email_id, heavy_data)
+        except FileNotFoundError:
+            # Index out of sync, remove it
+            self._content_available_index.discard(email_id)
+        except (IOError, json.JSONDecodeError) as e:
+            error_context = create_error_context(
+                component="DatabaseManager",
+                operation="_load_and_merge_content",
+                additional_context={"email_id": email_id, "content_path": content_path}
+            )
+            error_id = log_error(
+                e,
+                severity=ErrorSeverity.WARNING,
+                category=ErrorCategory.DATA,
+                context=error_context,
+                details={"error_type": type(e).__name__}
+            )
+            logger.error(f"Error loading content for email {email_id}: {e}. Error ID: {error_id}")
         return full_email
 
     async def _ensure_initialized(self) -> None:
@@ -226,6 +235,7 @@ class DatabaseManager(DataSource):
             self._build_indexes()
             self._initialized = True
 
+    # TODO(P1, 4h): Remove hidden side effects from initialization per functional_analysis_report.md
     # TODO(P2, 3h): Implement lazy loading strategy that is more predictable and testable
 
     @log_performance(operation="build_indexes")
@@ -264,14 +274,15 @@ class DatabaseManager(DataSource):
         # This allows us to skip os.path.exists checks during search
         self._content_available_index = set()
         try:
-            if os.path.exists(self.email_content_dir):
-                for filename in os.listdir(self.email_content_dir):
-                    if filename.endswith(".json.gz"):
-                        try:
-                            email_id = int(filename.split(".")[0])
-                            self._content_available_index.add(email_id)
-                        except ValueError:
-                            pass
+            for filename in os.listdir(self.email_content_dir):
+                if filename.endswith(".json.gz"):
+                    try:
+                        email_id = int(filename.split(".")[0])
+                        self._content_available_index.add(email_id)
+                    except ValueError:
+                        pass
+        except FileNotFoundError:
+            pass
         except Exception as e:
             logger.error(f"Error building content availability index: {e}")
 
@@ -292,14 +303,13 @@ class DatabaseManager(DataSource):
             (DATA_TYPE_USERS, self.users_file, "users_data"),
         ]:
             try:
-                if os.path.exists(file_path):
-                    with gzip.open(file_path, "rt", encoding="utf-8") as f:
-                        data = await asyncio.to_thread(json.load, f)
-                        setattr(self, data_list_attr, data)
-                    logger.info(f"Loaded {len(data)} items from compressed file: {file_path}")
-                else:
-                    setattr(self, data_list_attr, [])
-                    logger.info(f"Initialized empty in-memory list for missing file: {file_path}")
+                with gzip.open(file_path, "rt", encoding="utf-8") as f:
+                    data = await asyncio.to_thread(json.load, f)
+                    setattr(self, data_list_attr, data)
+                logger.info(f"Loaded {len(data)} items from compressed file: {file_path}")
+            except FileNotFoundError:
+                setattr(self, data_list_attr, [])
+                logger.info(f"Initialized empty in-memory list for missing file: {file_path}")
             except (IOError, json.JSONDecodeError) as e:
                 error_context = create_error_context(
                     component="DatabaseManager",
@@ -362,7 +372,7 @@ class DatabaseManager(DataSource):
                 severity=ErrorSeverity.ERROR,
                 category=ErrorCategory.DATA,
                 context=error_context,
-                details={"error_type": type(e).__name__}
+                details={"error_type": type(e).__name__},
             )
             logger.error(f"Error saving data to {file_path}: {e}. Error ID: {error_id}")
 
@@ -574,7 +584,7 @@ class DatabaseManager(DataSource):
             return
         if increment:
             self.category_counts[category_id] += 1
-        if decrement:
+        elif decrement:
             self.category_counts[category_id] -= 1
         self._dirty_data.add(DATA_TYPE_CATEGORIES)
 
@@ -809,20 +819,17 @@ class DatabaseManager(DataSource):
             # This is a significant optimization when many emails don't have content loaded
             if email_id in self._content_available_index:
                 content_path = self._get_email_content_path(email_id)
-                # Double check existence just in case (race condition or manual deletion),
-                # but we trust the index for the negative case (if NOT in index, definitely no content)
-                if os.path.exists(content_path):
-                    try:
-                        # Offload synchronous file I/O to a thread to prevent blocking the event loop
-                        heavy_data = await asyncio.to_thread(self._read_content_sync, content_path)
-                        content = heavy_data.get(FIELD_CONTENT, "")
-                        if isinstance(content, str) and search_term_lower in content.lower():
-                            filtered_emails.append(email_light)
-                    except (IOError, json.JSONDecodeError) as e:
-                        logger.error(f"Could not search content for email {email_id}: {e}")
-                else:
+                try:
+                    # Offload synchronous file I/O to a thread to prevent blocking the event loop
+                    heavy_data = await asyncio.to_thread(self._read_content_sync, content_path)
+                    content = heavy_data.get(FIELD_CONTENT, "")
+                    if isinstance(content, str) and search_term_lower in content.lower():
+                        filtered_emails.append(email_light)
+                except FileNotFoundError:
                     # Index out of sync, remove it
                     self._content_available_index.discard(email_id)
+                except (IOError, json.JSONDecodeError) as e:
+                    logger.error(f"Could not search content for email {email_id}: {e}")
 
         # Results are already sorted because we iterated source_emails (which is sorted)
         results = [self._add_category_details(email) for email in filtered_emails]
@@ -831,9 +838,6 @@ class DatabaseManager(DataSource):
         self.caching_manager.put_query_result(cache_key, results)
         return results
 
-    # TODO(P1, 6h): Optimize search performance to avoid disk I/O per STATIC_ANALYSIS_REPORT.md
-    # TODO(P2, 4h): Implement search indexing to improve query performance
-    # TODO(P3, 3h): Add support for search result caching
 
     async def _update_email_fields(
         self, email: Dict[str, Any], update_data: Dict[str, Any]
@@ -865,7 +869,6 @@ class DatabaseManager(DataSource):
 
             # Update content availability index
             self._content_available_index.add(email_id)
-
         except IOError as e:
             logger.error(f"Error saving heavy content for email {email_id}: {e}")
 

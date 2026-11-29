@@ -18,7 +18,7 @@ from backend.python_nlp.gmail_service import GmailAIService  # noqa: E402
 from backend.python_nlp.smart_filters import EmailFilter, SmartFilterManager  # noqa: E402
 
 from .ai_engine import AdvancedAIEngine, AIAnalysisResult  # noqa: E402
-from .database import DatabaseManager, get_db  # noqa: E402
+from .database import DatabaseManager, get_db  # noqa: E402, F401
 from .models import (  # noqa: E402
     ActivityCreate,
     ActivityResponse,
@@ -57,5 +57,4 @@ __all__ = [
     "AIAnalysisResult",
     "SmartFilterManager",
     "EmailFilter",
-    "get_db",
 ]
