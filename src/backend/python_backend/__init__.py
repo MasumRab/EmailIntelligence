@@ -8,12 +8,18 @@ Use the modular architecture in src/ and modules/ instead.
 
 import warnings
 
-from backend.python_nlp.gmail_service import GmailAIService
-from backend.python_nlp.smart_filters import EmailFilter, SmartFilterManager
+warnings.warn(
+    "backend.python_backend is deprecated. Use src.main:create_app() for the new modular architecture.",
+    DeprecationWarning,
+    stacklevel=2,
+)
 
-from .ai_engine import AdvancedAIEngine, AIAnalysisResult
-from .database import DatabaseManager
-from .models import (
+from backend.python_nlp.gmail_service import GmailAIService  # noqa: E402
+from backend.python_nlp.smart_filters import EmailFilter, SmartFilterManager  # noqa: E402
+
+from .ai_engine import AdvancedAIEngine, AIAnalysisResult  # noqa: E402
+from .database import DatabaseManager, get_db  # noqa: E402, F401
+from .models import (  # noqa: E402
     ActivityCreate,
     ActivityResponse,
     AIAnalysisResponse,
@@ -27,12 +33,6 @@ from .models import (
     GmailSyncRequest,
     GmailSyncResponse,
     SmartRetrievalRequest,
-)
-
-warnings.warn(
-    "backend.python_backend is deprecated. Use src.main:create_app() for the new modular architecture.",
-    DeprecationWarning,
-    stacklevel=2,
 )
 
 __version__ = "2.0.0"
