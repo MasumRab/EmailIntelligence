@@ -1,13 +1,6 @@
-from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
-import os
-from pathlib import Path
 import configparser
-configparser.SafeConfigParser = configparser.ConfigParser
-
 import argparse
 import logging
-
 import gradio as gr
 import uvicorn
 import psutil
@@ -16,13 +9,18 @@ from datetime import datetime
 import requests
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+import os
+from pathlib import Path
 from pydantic import ValidationError
-from .core.middleware import SecurityMiddleware, SecurityHeadersMiddleware
 from .core.module_manager import ModuleManager
-from .core.middleware import create_security_middleware, create_security_headers_middleware
 from .core.audit_logger import audit_logger, AuditEventType, AuditSeverity
 from .core.performance_monitor import performance_monitor
+
+configparser.SafeConfigParser = configparser.ConfigParser
+
+
 
 # Configure logging
 logging.basicConfig(
@@ -99,7 +97,7 @@ def create_system_status_tab():
         with gr.TabItem("Overview"):
             with gr.Row():
                 with gr.Column():
-                    status_indicator = gr.Textbox(
+                    gr.Textbox(
                         label="System Status",
                         value="🟢 Online",
                         interactive=False
@@ -340,9 +338,9 @@ def create_ai_lab_tab():
 
                 with gr.Column():
                     gr.Markdown("### Model Testing")
-                    test_input = gr.Textbox(label="Test Input", placeholder="Enter text to test model...")
-                    test_model_btn = gr.Button("🧪 Test Model", variant="secondary")
-                    test_output = gr.JSON(label="Test Results")
+                    gr.Textbox(label="Test Input", placeholder="Enter text to test model...")
+                    gr.Button("🧪 Test Model", variant="secondary")
+                    gr.JSON(label="Test Results")
 
             def refresh_model_status():
                 """Get current model status."""
@@ -516,16 +514,16 @@ def create_gmail_integration_tab():
             with gr.Row():
                 with gr.Column():
                     gr.Markdown("### Account Information")
-                    account_status = gr.Textbox(
+                    gr.Textbox(
                         label="Connection Status",
                         value="🔄 Checking...",
                         interactive=False
                     )
-                    last_sync = gr.Textbox(
+                    gr.Textbox(
                         label="Last Sync",
                         interactive=False
                     )
-                    api_quota = gr.Textbox(
+                    gr.Textbox(
                         label="API Quota Status",
                         interactive=False
                     )
@@ -583,12 +581,15 @@ def create_app():
         CORSMiddleware,
         allow_origins=allowed_origins,
         allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "Authorization", "Accept", "X-Requested-With"],
     )
 
+    from .core.middleware import SecurityMiddleware, SecurityHeadersMiddleware
+    from .core.settings import settings
+
     # Add comprehensive security middleware
-    app.add_middleware(SecurityMiddleware)
+    app.add_middleware(SecurityMiddleware, trusted_proxies=settings.trusted_proxies)
     app.add_middleware(SecurityHeadersMiddleware)
 
     # Add security headers middleware (additional layer)
@@ -598,8 +599,11 @@ def create_app():
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["X-XSS-Protection"] = "1; mode=block"
-        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
-        response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'"
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains; preload"
+        response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'"
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store, max-age=0, must-revalidate"
+            response.headers["Pragma"] = "no-cache"
         return response
 
         # Add exception handlers for secure error responses
@@ -697,60 +701,39 @@ def create_app():
     # This makes the UI accessible at the '/ui' endpoint
     gr.mount_gradio_app(app, gradio_app, path="/ui")
 
+    # Serve the built React frontend when it is present (Render/static deployment).
+    # Without a build, "/" keeps its historical redirect to the Gradio UI.
+    static_dir = Path(os.getcwd()) / "static" / "dist"
+    if static_dir.is_dir():
+        logger.info(f"Serving static frontend from {static_dir}")
+        assets_dir = static_dir / "assets"
+        if assets_dir.is_dir():
+            app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
 
-    # Serve React Frontend if build exists
-    static_dir = os.path.join(os.getcwd(), "static", "dist")
-    if os.path.exists(static_dir):
-        logger.info(f"Serving static files from {static_dir}")
-
-        # Mount assets
-        assets_dir = os.path.join(static_dir, "assets")
-        if os.path.exists(assets_dir):
-            app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
-
-        # Serve index.html at root
         @app.get("/")
         async def root():
-            return FileResponse(os.path.join(static_dir, "index.html"))
+            """Serve the built frontend index."""
+            return FileResponse(str(static_dir / "index.html"))
 
-        # Catch-all for SPA routing (excluding API and UI)
-        # Catch-all for SPA routing (excluding API and UI)
-        # Catch-all for SPA routing (excluding API and UI)
         @app.get("/{full_path:path}")
-        async def catch_all(full_path: str):
-            if full_path.startswith("api") or full_path.startswith("ui"):
+        async def spa_catch_all(full_path: str):
+            """Serve static files for SPA routes, falling back to index.html."""
+            if full_path.startswith(("api", "ui")):
                 raise HTTPException(status_code=404, detail="Not found")
-
-            # Secure path handling using pathlib
-            static_path = Path(static_dir).resolve()
-
-            # Prevent directory traversal
-            try:
-                # Resolve the requested path relative to static_dir
-                # lstrip('/') ensures it's treated as relative
-                requested_path = (static_path / full_path.lstrip('/')).resolve()
-
-                # Verify the resolved path is still within static_dir
-                if not requested_path.is_relative_to(static_path):
-                    raise HTTPException(status_code=403, detail="Access denied")
-
-                # Check if file exists and is a file
-                if requested_path.exists() and requested_path.is_file():
-                    return FileResponse(str(requested_path))
-
-                # Otherwise return index.html for SPA
-                index_path = static_path / "index.html"
-                return FileResponse(str(index_path))
-
-            except Exception as e:
-                logger.warning(f"Static file access error: {e}")
+            resolved_root = static_dir.resolve()
+            requested = (resolved_root / full_path.lstrip("/")).resolve()
+            if not requested.is_relative_to(resolved_root):
+                logger.warning(f"Rejected path escaping static dir: {full_path!r}")
                 raise HTTPException(status_code=403, detail="Access denied")
+            if requested.is_file():
+                return FileResponse(str(requested))
+            return FileResponse(str(resolved_root / "index.html"))
     else:
-        logger.warning("Static build directory not found. Serving default redirect.")
         @app.get("/")
         async def root():
             """Redirect root to Gradio UI."""
             return RedirectResponse(url="/ui")
+
     logger.info("Application creation complete. FastAPI and Gradio are integrated.")
     return app
 
@@ -765,7 +748,7 @@ def main():
     parser.add_argument("--reload", action="store_true", help="Enable auto-reloading.")
     args = parser.parse_args()
 
-    app = create_app()
+    create_app()
 
     uvicorn.run(
         "src.main:create_app",
