@@ -9,13 +9,12 @@ import atexit
 import json
 import logging
 import threading
-import time
 import asyncio
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
-from queue import Queue, Empty
+from queue import Queue, Full, Empty
 from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
@@ -137,7 +136,7 @@ class AuditLogger:
         """Log an audit event asynchronously."""
         try:
             self._event_queue.put_nowait(event)
-        except asyncio.QueueFull:
+        except Full:
             # If queue is full, log immediately to prevent data loss
             logger.warning(f"Audit queue full, logging synchronously: {event.event_id}")
             self._write_event_immediate(event)
@@ -249,20 +248,19 @@ class AuditLogger:
 
             # Collect events from queue
             try:
-                # Optimized batch processing
                 while len(events_to_process) < self.batch_size:
-                    # Use a smaller timeout for subsequent items to avoid stalling on partial batches
+                    # Full wait for the first event, short wait for the rest so a
+                    # partial batch does not stall the flush.
                     timeout = 1.0 if not events_to_process else 0.1
                     event = self._event_queue.get(timeout=timeout)
                     events_to_process.append(event)
             except Empty:
                 pass  # No events available
 
-            # Write events
+            # Write the batch, then release the queue entries only after the
+            # write has been attempted, so queue.join() waits for persistence.
             if events_to_process:
                 self._write_batch(events_to_process)
-                # Mark tasks as done only after successful batch processing (or attempt)
-                # This ensures queue.join() waits for actual persistence
                 for _ in events_to_process:
                     self._event_queue.task_done()
 
@@ -280,18 +278,16 @@ class AuditLogger:
 
         return log_line
 
-    def _write_batch(self, events: List[AuditEvent]):
-        """Write a batch of events efficiently."""
+    def _write_batch(self, events: List[AuditEvent]) -> None:
+        """Write a batch of events with one open per file."""
         if not events:
             return
 
         try:
-            # Write to text log
             with open(self.log_file, "a", encoding="utf-8") as f:
                 for event in events:
                     f.write(self._format_text_log_line(event) + "\n")
 
-            # Write to JSON log
             with open(self.json_file, "a", encoding="utf-8") as f:
                 for event in events:
                     json.dump(event.to_dict(), f, ensure_ascii=False)
