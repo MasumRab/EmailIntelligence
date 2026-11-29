@@ -26,7 +26,7 @@ def initialize():
     # Register hooks
     try:
         logger.info("--- Example extension: About to import NLPEngine ---")
-        from backend.python_nlp.nlp_engine import NLPEngine
+        from backend.python_nlp.nlp_engine import NLPEngine  # noqa: F401
 
         logger.info("--- Example extension: SUCCESSFULLY imported NLPEngine ---")
 
