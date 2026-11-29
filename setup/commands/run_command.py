@@ -5,7 +5,6 @@ Handles the execution of the EmailIntelligence application.
 """
 
 import logging
-from argparse import Namespace
 
 from .command_interface import Command
 
@@ -53,9 +52,9 @@ class RunCommand(Command):
         try:
             from setup.services import start_services, validate_services
             from setup.launch import prepare_environment
-
+            
             logger.info("Starting EmailIntelligence application...")
-
+            
             # Prepare the environment
             prepare_environment(self.args)
 
