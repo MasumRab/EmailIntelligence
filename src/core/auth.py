@@ -5,38 +5,44 @@ This module implements JWT-based authentication for API endpoints and integrates
 """
 
 import logging
-import secrets
+from datetime import datetime, timedelta, timezone
+from typing import Optional, Dict, Any, List
 import time
-from datetime import datetime, timedelta
-from enum import Enum
-from typing import Any
+import secrets
+from argon2 import PasswordHasher, exceptions
 
 import jwt
-from argon2 import PasswordHasher
-from argon2 import exceptions as argon2_exceptions
-from fastapi import Depends, HTTPException, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi import HTTPException, status, Depends
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel
-
-# Import the security framework components
-from .security import Permission, SecurityContext, SecurityLevel
 
 # Database imports removed - use dependency injection with create_database_manager
 from .settings import settings
 
+# Import the security framework components
+from .security import SecurityContext, Permission, SecurityLevel
+
 logger = logging.getLogger(__name__)
+
+# Valid Argon2 hash for preventing timing attacks
+DUMMY_HASH = (
+    # NOSONAR - non-secret dummy hash, never a credential; it exists only to make
+    # the unknown-user path as expensive as the known-user path
+    "$argon2id$v=19$m=65536,t=3,p=4$ruwkMIkRCAuKQX9CafJeIw$EfqmQvRw2YsfuPkNPifuN2Hymk9mSu5JvZ8/Jia9FhI"
+)
 
 
 class TokenData(BaseModel):
     """Data structure for JWT token payload"""
+    username: Optional[str] = None
+    role: Optional[str] = "user"
 
-    username: str | None = None
-    role: str | None = "user"
+
+from enum import Enum  # noqa: E402
 
 
 class UserRole(str, Enum):
     """User roles for role-based access control"""
-
     ADMIN = "admin"
     USER = "user"
     GUEST = "guest"
@@ -44,18 +50,17 @@ class UserRole(str, Enum):
 
 class User(BaseModel):
     """User model for authentication"""
-
     username: str
     hashed_password: str
     role: UserRole = UserRole.USER
-    permissions: list[str] | None = []
+    permissions: Optional[List[str]] = []
 
 
 # Initialize security scheme
 security = HTTPBearer()
 
 
-def create_access_token(data: dict, expires_delta: timedelta | None = None) -> str:
+def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
     """
     Create a JWT access token with the provided data.
 
@@ -68,9 +73,9 @@ def create_access_token(data: dict, expires_delta: timedelta | None = None) -> s
     """
     to_encode = data.copy()
     if expires_delta:
-        expire = datetime.utcnow() + expires_delta
+        expire = datetime.now(timezone.utc) + expires_delta
     else:
-        expire = datetime.utcnow() + timedelta(minutes=15)
+        expire = datetime.now(timezone.utc) + timedelta(minutes=15)
     to_encode.update({"exp": expire})
     encoded_jwt = jwt.encode(to_encode, settings.secret_key, algorithm=settings.algorithm)
     return encoded_jwt
@@ -104,10 +109,10 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     ph = PasswordHasher()
     try:
         return ph.verify(hashed_password, plain_password)
-    except argon2_exceptions.VerifyMismatchError:
+    except exceptions.VerifyMismatchError:
         # Password verification failed
         return False
-    except argon2_exceptions.InvalidHashError:
+    except exceptions.InvalidHashError:
         # Invalid hash format
         logger.warning("Invalid password hash format")
         return False
@@ -117,7 +122,7 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
         return False
 
 
-async def authenticate_user(username: str, password: str, db) -> dict[str, Any] | None:
+async def authenticate_user(username: str, password: str, db) -> Optional[Dict[str, Any]]:
     """
     Authenticate a user by username and password.
 
@@ -137,15 +142,16 @@ async def authenticate_user(username: str, password: str, db) -> dict[str, Any] 
         # If user not found, verify a dummy hash to equalize timing
         if user_data:
             stored_hash = user_data.get("hashed_password", "")
+            if not stored_hash:
+                verify_password(password, DUMMY_HASH)  # burn time, use nothing
+                is_valid = False
+            else:
+                is_valid = verify_password(password, stored_hash)
         else:
             # This is a valid Argon2 hash for "dummy" to prevent early exit
             # We calculate it once or use a fixed one. Using a fixed one is faster but consistent.
             # Ideally this should be pre-calculated.
-            stored_hash = (
-                "$argon2id$v=19$m=65536,t=3,p=4$DnF1/L/JzW/0QZ3r5Y/y0w$K7g/6Z5x4y3w2v1u0t9s8"
-            )
-
-        is_valid = verify_password(password, stored_hash)
+            is_valid = verify_password(password, DUMMY_HASH)
 
         if user_data and is_valid:
             return user_data
@@ -177,7 +183,10 @@ async def create_user(username: str, password: str, db) -> bool:
         hashed_password = hash_password(password)
 
         # Create user in database
-        user_data = {"username": username, "hashed_password": hashed_password}
+        user_data = {
+            "username": username,
+            "hashed_password": hashed_password
+        }
 
         await db.create_user(user_data)
         return True
@@ -187,7 +196,7 @@ async def create_user(username: str, password: str, db) -> bool:
 
 
 async def verify_token(
-    credentials: HTTPAuthorizationCredentials = Depends(security),
+    credentials: HTTPAuthorizationCredentials = Depends(security)
 ) -> TokenData:
     """
     Verify the JWT token from the Authorization header.
@@ -213,7 +222,7 @@ async def verify_token(
         payload = jwt.decode(
             credentials.credentials,
             settings.secret_key,
-            algorithms=[settings.algorithm],
+            algorithms=[settings.algorithm]
         )
         username: str = payload.get("sub")
         role: str = payload.get("role", "user")
@@ -262,21 +271,19 @@ def require_role(required_role: UserRole):
     Returns:
         A dependency function that checks the user's role
     """
-
     def role_checker(token_data: TokenData = Depends(verify_token)) -> TokenData:
         # In a real implementation, you would check the user's actual role from the database
         # For now, we'll check the role from the token
         if token_data.role != required_role.value:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"Access denied. {required_role.value} role required.",
+                detail=f"Access denied. {required_role.value} role required."
             )
         return token_data
-
     return role_checker
 
 
-def require_any_role(required_roles: list[UserRole]):
+def require_any_role(required_roles: List[UserRole]):
     """
     Dependency to require any of the specified roles for accessing an endpoint.
 
@@ -286,17 +293,15 @@ def require_any_role(required_roles: list[UserRole]):
     Returns:
         A dependency function that checks the user's role
     """
-
     def role_checker(token_data: TokenData = Depends(verify_token)) -> TokenData:
         # In a real implementation, you would check the user's actual role from the database
         # For now, we'll check the role from the token
         if token_data.role not in [role.value for role in required_roles]:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"Access denied. One of {[role.value for role in required_roles]} roles required.",
+                detail=f"Access denied. One of {[role.value for role in required_roles]} roles required."
             )
         return token_data
-
     return role_checker
 
 

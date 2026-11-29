@@ -9,7 +9,7 @@ import json
 import logging
 import os
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Dict, List
 
 # Forward-referencing for type hints
 if TYPE_CHECKING:
@@ -44,10 +44,6 @@ class BaseWorkflow(ABC):
     def name(self) -> str:
         pass
 
-    @abstractmethod
-    async def execute(self, email_data: dict[str, Any]) -> dict[str, Any]:
-        pass
-
 
 class WorkflowEngine:
     """
@@ -55,38 +51,44 @@ class WorkflowEngine:
     """
 
     def __init__(self):
-        self._workflows: dict[str, BaseWorkflow] = {}
+        self._workflows: Dict[str, BaseWorkflow] = {}
         self.active_workflow: BaseWorkflow = None
         self.settings_file = SETTINGS_FILE
         # Store references to managers to create new workflows at runtime
-        self._ai_engine: AdvancedAIEngine = None
-        self._filter_manager: SmartFilterManager = None
-        self._db: DatabaseManager = None
+        self._ai_engine: "AdvancedAIEngine" = None
+        self._filter_manager: "SmartFilterManager" = None
+        self._db: "DatabaseManager" = None
 
-    def _load_settings(self) -> dict[str, Any]:
+    def _load_settings(self) -> Dict[str, Any]:
         """Loads settings from the JSON file."""
         if os.path.exists(self.settings_file):
             try:
-                with open(self.settings_file) as f:
+                with open(self.settings_file, "r") as f:
                     return json.load(f)
-            except (OSError, json.JSONDecodeError) as e:
+            except (IOError, json.JSONDecodeError) as e:
                 logger.error(f"Failed to load settings file: {e}")
         return {}
 
     def _save_settings(self):
         """Saves the current settings to the JSON file."""
-        settings = {"active_workflow": self.active_workflow.name if self.active_workflow else None}
+        settings = {
+            "active_workflow": self.active_workflow.name
+            if self.active_workflow
+            else None
+        }
         try:
             with open(self.settings_file, "w") as f:
                 json.dump(settings, f, indent=4)
             logger.info(f"Saved settings to {self.settings_file}")
-        except OSError as e:
+        except IOError as e:
             logger.error(f"Failed to save settings file: {e}")
 
     def register_workflow(self, workflow: BaseWorkflow):
         """Registers a new workflow."""
         if workflow.name in self._workflows:
-            logger.warning(f"Workflow '{workflow.name}' is already registered. Overwriting.")
+            logger.warning(
+                f"Workflow '{workflow.name}' is already registered. Overwriting."
+            )
         logger.info(f"Registering workflow: {workflow.name}")
         self._workflows[workflow.name] = workflow
 
@@ -116,9 +118,11 @@ class WorkflowEngine:
             if filename.endswith(".json"):
                 file_path = os.path.join(WORKFLOWS_DIR, filename)
                 try:
-                    with open(file_path) as f:
+                    with open(file_path, "r") as f:
                         config = json.load(f)
-                        await self.create_and_register_workflow_from_config(config, from_file=True)
+                        await self.create_and_register_workflow_from_config(
+                            config, from_file=True
+                        )
                 except Exception as e:
                     logger.error(f"Failed to load workflow from '{filename}': {e}")
 
@@ -131,10 +135,12 @@ class WorkflowEngine:
         else:
             self.set_active_workflow(default_workflow.name)
 
-        logger.info(f"Workflows discovered. Active workflow: '{self.active_workflow.name}'")
+        logger.info(
+            f"Workflows discovered. Active workflow: '{self.active_workflow.name}'"
+        )
 
     async def create_and_register_workflow_from_config(
-        self, config: dict[str, Any], from_file: bool = False
+        self, config: Dict[str, Any], from_file: bool = False
     ):
         """Creates, saves, and registers a new workflow from a config dictionary."""
         workflow_name = config.get("name")
@@ -145,7 +151,9 @@ class WorkflowEngine:
             raise ValueError(f"A workflow with name '{workflow_name}' already exists.")
 
         # Create the workflow instance first to ensure it's valid
-        file_workflow = FileBasedWorkflow(self._ai_engine, self._filter_manager, self._db, config)
+        file_workflow = FileBasedWorkflow(
+            self._ai_engine, self._filter_manager, self._db, config
+        )
 
         # Save the configuration to a file if it's a new creation from the API
         if not from_file:
@@ -156,8 +164,8 @@ class WorkflowEngine:
                 with open(file_path, "w") as f:
                     json.dump(config, f, indent=4)
                 logger.info(f"Saved new workflow configuration to '{file_path}'.")
-            except OSError as e:
-                raise OSError(f"Failed to save workflow file: {e}")
+            except IOError as e:
+                raise IOError(f"Failed to save workflow file: {e}")
 
         # Now, register the workflow instance, making it immediately available.
         self.register_workflow(file_workflow)
@@ -171,11 +179,11 @@ class WorkflowEngine:
         if persist:
             self._save_settings()
 
-    def list_workflows(self) -> list[str]:
+    def list_workflows(self) -> List[str]:
         """Returns a list of the names of all registered workflows."""
         return list(self._workflows.keys())
 
-    async def run_workflow(self, email_data: dict[str, Any]) -> dict[str, Any]:
+    async def run_workflow(self, email_data: Dict[str, Any]) -> Dict[str, Any]:
         """Runs the active workflow on the given email data."""
         if not self.active_workflow:
             raise RuntimeError("No active workflow is set.")
@@ -198,15 +206,19 @@ class DefaultWorkflow(BaseWorkflow):
     def name(self) -> str:
         return "default"
 
-    async def execute(self, email_data: dict[str, Any]) -> dict[str, Any]:
-        logger.info(f"Executing default workflow for email: {email_data.get('subject')}")
+    async def execute(self, email_data: Dict[str, Any]) -> Dict[str, Any]:
+        logger.info(
+            f"Executing default workflow for email: {email_data.get('subject')}"
+        )
         ai_analysis = await self._ai_engine.analyze_email(
             email_data["subject"],
             email_data["content"],
             models_to_use=self.models,
             db=self._db,
         )
-        filter_results = await self._filter_manager.apply_filters_to_email_data(email_data)
+        filter_results = await self._filter_manager.apply_filters_to_email_data(
+            email_data
+        )
         processed_data = email_data.copy()
         processed_data.update(
             {
@@ -229,7 +241,7 @@ class FileBasedWorkflow(BaseWorkflow):
         ai_engine: "AdvancedAIEngine",
         filter_manager: "SmartFilterManager",
         db: "DatabaseManager",
-        config: dict[str, Any],
+        config: Dict[str, Any],
     ):
         super().__init__(ai_engine, filter_manager, db)
         self._name = config.get("name", "unnamed_file_workflow")
@@ -240,7 +252,7 @@ class FileBasedWorkflow(BaseWorkflow):
     def name(self) -> str:
         return self._name
 
-    async def execute(self, email_data: dict[str, Any]) -> dict[str, Any]:
+    async def execute(self, email_data: Dict[str, Any]) -> Dict[str, Any]:
         logger.info(
             f"Executing file-based workflow '{self.name}' for email: {email_data.get('subject')}"
         )
@@ -250,7 +262,9 @@ class FileBasedWorkflow(BaseWorkflow):
             models_to_use=self.models,
             db=self._db,
         )
-        filter_results = await self._filter_manager.apply_filters_to_email_data(email_data)
+        filter_results = await self._filter_manager.apply_filters_to_email_data(
+            email_data
+        )
         processed_data = email_data.copy()
         processed_data.update(
             {

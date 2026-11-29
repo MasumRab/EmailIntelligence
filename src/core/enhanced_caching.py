@@ -8,7 +8,7 @@ including LRU cache for frequently accessed data and query result caching.
 import logging
 import time
 from collections import OrderedDict
-from typing import Any
+from typing import Any, Dict, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -22,7 +22,7 @@ class LRUCache:
         self.hits = 0
         self.misses = 0
 
-    def get(self, key: str) -> Any | None:
+    def get(self, key: str) -> Optional[Any]:
         """Get value from cache, marking it as recently used."""
         if key in self.cache:
             # Move to end to mark as recently used
@@ -54,7 +54,7 @@ class LRUCache:
         self.hits = 0
         self.misses = 0
 
-    def get_stats(self) -> dict[str, Any]:
+    def get_stats(self) -> Dict[str, Any]:
         """Get cache statistics."""
         total = self.hits + self.misses
         hit_rate = self.hits / total if total > 0 else 0
@@ -68,19 +68,27 @@ class LRUCache:
 
 
 class QueryResultCache:
-    """Cache for query results with TTL (Time To Live) support."""
+    """Cache for query results with TTL (Time To Live) and LRU capacity support."""
 
-    def __init__(self, ttl_seconds: int = 300):  # 5 minutes default
+    def __init__(
+        self, ttl_seconds: int = 300, capacity: int = 1000
+    ):  # 5 minutes default
+        if capacity <= 0:
+            raise ValueError("capacity must be greater than zero")
         self.ttl_seconds = ttl_seconds
-        self.cache: dict[str, tuple[Any, float]] = {}  # (value, timestamp)
+        self.capacity = capacity
+        # Use OrderedDict to implement LRU eviction for capacity limit
+        self.cache = OrderedDict()  # key -> (value, timestamp)
         self.hits = 0
         self.misses = 0
 
-    def get(self, key: str) -> Any | None:
-        """Get value from cache if not expired."""
+    def get(self, key: str) -> Optional[Any]:
+        """Get value from cache if not expired, marking it as recently used."""
         if key in self.cache:
             value, timestamp = self.cache[key]
             if time.time() - timestamp < self.ttl_seconds:
+                # Move to end to mark as recently used
+                self.cache.move_to_end(key)
                 self.hits += 1
                 return value
             else:
@@ -90,7 +98,17 @@ class QueryResultCache:
         return None
 
     def put(self, key: str, value: Any) -> None:
-        """Put value in cache with current timestamp."""
+        """Put value in cache with current timestamp, evicting oldest if necessary."""
+        if key in self.cache:
+            # Update existing entry and move to end
+            self.cache.move_to_end(key)
+        elif len(self.cache) >= self.capacity:
+            # First, try to clear expired entries
+            self.clear_expired()
+            # If still over capacity, remove least recently used item
+            if len(self.cache) >= self.capacity:
+                self.cache.popitem(last=False)
+
         self.cache[key] = (value, time.time())
 
     def invalidate(self, key: str) -> None:
@@ -115,7 +133,7 @@ class QueryResultCache:
         self.hits = 0
         self.misses = 0
 
-    def get_stats(self) -> dict[str, Any]:
+    def get_stats(self) -> Dict[str, Any]:
         """Get cache statistics."""
         total = self.hits + self.misses
         hit_rate = self.hits / total if total > 0 else 0
@@ -138,10 +156,13 @@ class EnhancedCachingManager:
         self.category_record_cache = LRUCache(capacity=50)
 
         # Query result cache for complex queries
-        self.query_cache = QueryResultCache(ttl_seconds=300)  # 5 minutes
+        self.query_cache = QueryResultCache(ttl_seconds=300, capacity=1000)  # 5 minutes
 
         # Cache for email content (heavy data)
         self.email_content_cache = LRUCache(capacity=100)
+
+        # Cache for smart filters (optimization)
+        self.filter_cache = LRUCache(capacity=100)
 
         # Statistics tracking
         self.cache_operations = {
@@ -153,29 +174,74 @@ class EnhancedCachingManager:
             "query_result_put": 0,
             "content_get": 0,
             "content_put": 0,
+            "filter_get": 0,
+            "filter_put": 0,
         }
 
-    def get_email_record(self, email_id: int) -> dict[str, Any] | None:
+    # --- Async Interface for SmartFilterManager compatibility ---
+
+    async def _ensure_initialized(self) -> None:
+        """Async initialization (no-op but required by interface)."""
+        pass
+
+    async def get(self, key: str) -> Optional[Any]:
+        """
+        Generic async get for SmartFilterManager compatibility.
+        Routes to the appropriate cache based on the key.
+        """
+        if key == "active_filters_sorted":
+            return self.get_query_result(key)
+        elif key.startswith("filter_"):
+            self.cache_operations["filter_get"] += 1
+            return self.filter_cache.get(key)
+        return None
+
+    async def set(self, key: str, value: Any) -> None:
+        """
+        Generic async set for SmartFilterManager compatibility.
+        Routes to the appropriate cache based on the key.
+        """
+        if key == "active_filters_sorted":
+            self.put_query_result(key, value)
+        elif key.startswith("filter_"):
+            self.cache_operations["filter_put"] += 1
+            self.filter_cache.put(key, value)
+
+    async def delete(self, key: str) -> None:
+        """
+        Generic async delete for SmartFilterManager compatibility.
+        Routes to the appropriate cache based on the key.
+        """
+        if key == "active_filters_sorted":
+            self.invalidate_query_result(key)
+        elif key.startswith("filter_"):
+            self.filter_cache.invalidate(key)
+
+    # --- Specific Cache Methods ---
+
+    def get_email_record(self, email_id: int) -> Optional[Dict[str, Any]]:
         """Get email record from cache."""
         self.cache_operations["email_record_get"] += 1
         return self.email_record_cache.get(f"email_{email_id}")
 
-    def put_email_record(self, email_id: int, email_record: dict[str, Any]) -> None:
+    def put_email_record(self, email_id: int, email_record: Dict[str, Any]) -> None:
         """Put email record in cache."""
         self.cache_operations["email_record_put"] += 1
         self.email_record_cache.put(f"email_{email_id}", email_record)
 
-    def get_category_record(self, category_id: int) -> dict[str, Any] | None:
+    def get_category_record(self, category_id: int) -> Optional[Dict[str, Any]]:
         """Get category record from cache."""
         self.cache_operations["category_record_get"] += 1
         return self.category_record_cache.get(f"category_{category_id}")
 
-    def put_category_record(self, category_id: int, category_record: dict[str, Any]) -> None:
+    def put_category_record(
+        self, category_id: int, category_record: Dict[str, Any]
+    ) -> None:
         """Put category record in cache."""
         self.cache_operations["category_record_put"] += 1
         self.category_record_cache.put(f"category_{category_id}", category_record)
 
-    def get_query_result(self, query_key: str) -> Any | None:
+    def get_query_result(self, query_key: str) -> Optional[Any]:
         """Get query result from cache."""
         self.cache_operations["query_result_get"] += 1
         return self.query_cache.get(query_key)
@@ -185,12 +251,12 @@ class EnhancedCachingManager:
         self.cache_operations["query_result_put"] += 1
         self.query_cache.put(query_key, result)
 
-    def get_email_content(self, email_id: int) -> dict[str, Any] | None:
+    def get_email_content(self, email_id: int) -> Optional[Dict[str, Any]]:
         """Get email content from cache."""
         self.cache_operations["content_get"] += 1
         return self.email_content_cache.get(f"content_{email_id}")
 
-    def put_email_content(self, email_id: int, content: dict[str, Any]) -> None:
+    def put_email_content(self, email_id: int, content: Dict[str, Any]) -> None:
         """Put email content in cache."""
         self.cache_operations["content_put"] += 1
         self.email_content_cache.put(f"content_{email_id}", content)
@@ -218,17 +284,19 @@ class EnhancedCachingManager:
         self.category_record_cache.clear()
         self.query_cache.clear()
         self.email_content_cache.clear()
+        self.filter_cache.clear()
 
         # Reset statistics
         for key in self.cache_operations:
             self.cache_operations[key] = 0
 
-    def get_cache_statistics(self) -> dict[str, Any]:
+    def get_cache_statistics(self) -> Dict[str, Any]:
         """Get comprehensive cache statistics."""
         return {
             "email_record_cache": self.email_record_cache.get_stats(),
             "category_record_cache": self.category_record_cache.get_stats(),
             "query_cache": self.query_cache.get_stats(),
             "email_content_cache": self.email_content_cache.get_stats(),
+            "filter_cache": self.filter_cache.get_stats(),
             "operations": self.cache_operations.copy(),
         }

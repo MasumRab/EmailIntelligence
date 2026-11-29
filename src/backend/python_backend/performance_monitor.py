@@ -9,11 +9,12 @@ import asyncio
 import json
 import logging
 import threading
+import json
 import time
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from functools import wraps
-from typing import Any
+from typing import Any, Dict, List, Optional
 
 import psutil
 
@@ -37,21 +38,21 @@ class ProcessingEvent:
     """Represents a processing event in the system"""
 
     event_type: str  # 'model_load', 'model_unload', 'workflow_execute', etc.
-    model_name: str | None
-    workflow_name: str | None
+    model_name: Optional[str]
+    workflow_name: Optional[str]
     start_time: float
-    end_time: float | None
+    end_time: Optional[float]
     success: bool
-    details: dict[str, Any]
+    details: Dict[str, Any]
 
 
 class PerformanceMonitor:
     """Monitors and tracks performance metrics across the system"""
 
     def __init__(self):
-        self._metrics: list[PerformanceMetric] = []
-        self._events: list[ProcessingEvent] = []
-        self._model_performance: dict[str, list[PerformanceMetric]] = {}
+        self._metrics: List[PerformanceMetric] = []
+        self._events: List[ProcessingEvent] = []
+        self._model_performance: Dict[str, List[PerformanceMetric]] = {}
         self._lock = threading.Lock()
 
         # Monitor system resources
@@ -169,10 +170,10 @@ class PerformanceMonitor:
     def record_event(
         self,
         event_type: str,
-        model_name: str | None = None,
-        workflow_name: str | None = None,
+        model_name: Optional[str] = None,
+        workflow_name: Optional[str] = None,
         success: bool = True,
-        details: dict[str, Any] | None = None,
+        details: Optional[Dict[str, Any]] = None,
     ) -> str:
         """Record a processing event in the system"""
         with self._lock:
@@ -202,8 +203,8 @@ class PerformanceMonitor:
     def get_recent_metrics(
         self,
         minutes: int = 5,
-        source_filter: str | None = None,
-    ) -> list[PerformanceMetric]:
+        source_filter: Optional[str] = None,
+    ) -> List[PerformanceMetric]:
         """Get metrics from the last specified minutes"""
         with self._lock:
             cutoff_time = time.time() - (minutes * 60)
@@ -215,7 +216,9 @@ class PerformanceMonitor:
             ]
             return sorted(filtered_metrics, key=lambda m: m.timestamp)
 
-    def get_model_performance(self, model_name: str, minutes: int = 5) -> list[PerformanceMetric]:
+    def get_model_performance(
+        self, model_name: str, minutes: int = 5
+    ) -> List[PerformanceMetric]:
         """Get performance metrics for a specific model"""
         with self._lock:
             if model_name not in self._model_performance:
@@ -229,7 +232,9 @@ class PerformanceMonitor:
             ]
             return sorted(filtered_metrics, key=lambda m: m.timestamp)
 
-    def get_avg_model_performance(self, model_name: str, minutes: int = 5) -> float | None:
+    def get_avg_model_performance(
+        self, model_name: str, minutes: int = 5
+    ) -> Optional[float]:
         """Get average performance for a model in the last specified minutes"""
         metrics = self.get_model_performance(model_name, minutes)
         if not metrics:
@@ -241,7 +246,7 @@ class PerformanceMonitor:
 
         return sum(execution_times) / len(execution_times)
 
-    def get_system_stats(self) -> dict[str, float]:
+    def get_system_stats(self) -> Dict[str, float]:
         """Get current system stats"""
         with self._lock:
             # Get the most recent values for CPU, memory, and disk usage
@@ -259,7 +264,9 @@ class PerformanceMonitor:
         """Get the error rate in the last specified minutes"""
         with self._lock:
             cutoff_time = time.time() - (minutes * 60)
-            recent_events = [event for event in self._events if event.start_time >= cutoff_time]
+            recent_events = [
+                event for event in self._events if event.start_time >= cutoff_time
+            ]
 
             if not recent_events:
                 return 0.0
@@ -270,14 +277,6 @@ class PerformanceMonitor:
     def stop_monitoring(self):
         """Stop the system resource monitoring"""
         self._system_monitoring = False
-
-    def log_performance(self, log_entry: dict[str, Any]) -> None:
-        """Log a performance entry to file"""
-        try:
-            with open(LOG_FILE, "a", encoding="utf-8") as f:
-                f.write(json.dumps(log_entry) + "\n")
-        except Exception as e:
-            logger.error(f"Failed to write performance log: {e}")
 
 
 # Global performance monitor instance
@@ -301,7 +300,7 @@ def log_performance(operation_or_func=None, *, operation: str = ""):
         return _create_decorator(func, op_name)
     elif operation_or_func is not None and operation == "":
         # Used as @log_performance("custom_name")
-        op_name = operation
+        op_name = operation_or_func
 
         def decorator(func):
             return _create_decorator(func, op_name)
@@ -329,7 +328,7 @@ def _create_decorator(func, op_name):
             duration = end_time - start_time
 
             log_entry = {
-                "timestamp": datetime.now(UTC).isoformat(),
+                "timestamp": datetime.now(timezone.utc).isoformat(),
                 "operation": op_name,
                 "duration_seconds": duration,
             }
@@ -337,7 +336,7 @@ def _create_decorator(func, op_name):
             try:
                 with open(LOG_FILE, "a") as f:
                     f.write(json.dumps(log_entry) + "\n")
-            except OSError as e:
+            except IOError as e:
                 logger.error(f"Failed to write performance log: {e}")
 
             return result
@@ -353,7 +352,7 @@ def _create_decorator(func, op_name):
             duration = end_time - start_time
 
             log_entry = {
-                "timestamp": datetime.now(UTC).isoformat(),
+                "timestamp": datetime.now(timezone.utc).isoformat(),
                 "operation": op_name,
                 "duration_seconds": duration,
             }
@@ -361,7 +360,7 @@ def _create_decorator(func, op_name):
             try:
                 with open(LOG_FILE, "a") as f:
                     f.write(json.dumps(log_entry) + "\n")
-            except OSError as e:
+            except IOError as e:
                 logger.error(f"Failed to write performance log: {e}")
 
             return result

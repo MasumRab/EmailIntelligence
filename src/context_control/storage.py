@@ -1,12 +1,13 @@
 """Storage layer for context profile persistence."""
 
-import json
 from pathlib import Path
-from typing import Any
+from typing import List, Optional, Dict, Any
+import json
 
-from .config import get_current_config
-from .logging import get_context_logger
 from .models import ContextProfile
+from .logging import get_context_logger
+from .config import get_current_config
+
 
 logger = get_context_logger()
 
@@ -21,9 +22,9 @@ class ProfileStorage:
             config: Optional configuration override
         """
         self.config = config or get_current_config()
-        self._cache: dict[str, ContextProfile] = {}
+        self._cache: Dict[str, ContextProfile] = {}
 
-    def load_all_profiles(self) -> list[ContextProfile]:
+    def load_all_profiles(self) -> List[ContextProfile]:
         """Load all available context profiles.
 
         Returns:
@@ -47,7 +48,7 @@ class ProfileStorage:
         logger.debug(f"Loaded {len(profiles)} context profiles")
         return profiles
 
-    def load_profile_from_file(self, profile_file: Path) -> ContextProfile | None:
+    def load_profile_from_file(self, profile_file: Path) -> Optional[ContextProfile]:
         """Load a context profile from a JSON file.
 
         Args:
@@ -62,7 +63,7 @@ class ProfileStorage:
             return self._cache[cache_key]
 
         try:
-            with open(profile_file, encoding="utf-8") as f:
+            with open(profile_file, "r", encoding="utf-8") as f:
                 data = json.load(f)
 
             profile = ContextProfile(**data)
@@ -76,7 +77,7 @@ class ProfileStorage:
             return None
 
     def save_profile_to_file(
-        self, profile: ContextProfile, profile_file: Path | None = None
+        self, profile: ContextProfile, profile_file: Optional[Path] = None
     ) -> bool:
         """Save a context profile to a JSON file.
 
@@ -108,7 +109,7 @@ class ProfileStorage:
             logger.error(f"Failed to save profile to {profile_file}: {e}")
             return False
 
-    def find_profile_by_id(self, profile_id: str) -> ContextProfile | None:
+    def find_profile_by_id(self, profile_id: str) -> Optional[ContextProfile]:
         """Find a profile by its ID.
 
         Args:
@@ -128,7 +129,7 @@ class ProfileStorage:
         self._cache.clear()
         logger.debug("Profile cache cleared")
 
-    def get_cache_info(self) -> dict[str, Any]:
+    def get_cache_info(self) -> Dict[str, Any]:
         """Get information about the current cache state.
 
         Returns:

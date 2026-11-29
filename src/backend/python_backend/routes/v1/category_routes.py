@@ -6,22 +6,23 @@ Version 1 API routes for category operations
 Following the new architectural patterns with service layer and API versioning
 """
 
+from typing import List
 import logging
-
 from fastapi import APIRouter, Depends, Request
+from src.core.auth import get_current_active_user
 
-from backend.python_backend.dependencies import get_category_service
+from src.core.models import CategoryResponse, CategoryCreate
 from backend.python_backend.services.category_service import CategoryService
-from src.core.models import CategoryCreate, CategoryResponse
+from backend.python_backend.dependencies import get_category_service
 from src.core.performance_monitor import log_performance
 
 logger = logging.getLogger(__name__)
 
 # Create router with API version prefix
-router = APIRouter(prefix="/v1")
+router = APIRouter(prefix="/v1", dependencies=[Depends(get_current_active_user)])
 
 
-@router.get("/categories", response_model=list[CategoryResponse])
+@router.get("/categories", response_model=List[CategoryResponse])
 @log_performance(operation="get_categories_v1")
 async def get_categories_v1(
     request: Request, category_service: CategoryService = Depends(get_category_service)

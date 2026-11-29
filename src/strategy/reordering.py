@@ -2,8 +2,9 @@
 Rebase strategy planning module.
 """
 
+from typing import List
 from ..git.history import Commit
-from ..resolution.types import RiskLevel
+from ..core.conflict_models import RiskLevel
 
 
 class RebasePlanner:
@@ -11,7 +12,7 @@ class RebasePlanner:
     Generates optimized rebase plans.
     """
 
-    def generate_plan(self, commits: list[Commit]) -> str:
+    def generate_plan(self, commits: List[Commit]) -> str:
         """
         Generate a rebase todo list markdown content.
         """

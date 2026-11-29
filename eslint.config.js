@@ -1,39 +1,45 @@
-// Client-specific ESLint configuration (Flat config format for ESLint 9+)
+import eslint from '@eslint/js';
+import tseslint from '@typescript-eslint/eslint-plugin';
+import tsParser from '@typescript-eslint/parser';
 import reactPlugin from 'eslint-plugin-react';
 import reactHooksPlugin from 'eslint-plugin-react-hooks';
 import reactRefreshPlugin from 'eslint-plugin-react-refresh';
-import tseslintParser from '@typescript-eslint/parser';
-import tseslintPlugin from '@typescript-eslint/eslint-plugin';
+import globals from 'globals';
 
 export default [
-  // Ignore node_modules, build, and coverage directories
+  eslint.configs.recommended,
   {
-    ignores: ['node_modules/', 'dist/', 'build/', 'coverage/', '*.min.js'],
+    ignores: [
+      "node_modules/",
+      "dist/",
+      "build/",
+      "coverage/",
+      "*.min.js",
+      "eslint.config.js",
+      "vite.config.ts"
+    ],
   },
-  
-  // TypeScript/JavaScript files
   {
-    files: ['**/*.ts', '**/*.tsx'],
+    files: ['client/src/**/*.{ts,tsx}'],
     languageOptions: {
-      parser: tseslintParser,
-      ecmaVersion: 'latest',
-      sourceType: 'module',
+      parser: tsParser,
       parserOptions: {
+        ecmaVersion: 'latest',
+        sourceType: 'module',
         ecmaFeatures: {
           jsx: true,
         },
       },
       globals: {
-        browser: true,
-        node: true,
-        es2021: true,
+        ...globals.browser,
+        ...globals.es2021,
       },
     },
     plugins: {
-      react: reactPlugin,
+      '@typescript-eslint': tseslint,
+      'react': reactPlugin,
       'react-hooks': reactHooksPlugin,
       'react-refresh': reactRefreshPlugin,
-      '@typescript-eslint': tseslintPlugin,
     },
     settings: {
       react: {
@@ -41,18 +47,22 @@ export default [
       },
     },
     rules: {
+      ...tseslint.configs.recommended.rules,
       ...reactPlugin.configs.recommended.rules,
       ...reactHooksPlugin.configs.recommended.rules,
-      'react-refresh/only-export-components': 'off',
-      'react-hooks/rules-of-hooks': 'off',
-      'react-hooks/exhaustive-deps': 'off',
+      'react-refresh/only-export-components': [
+        'warn',
+        { allowConstantExport: true },
+      ],
+      'react-hooks/rules-of-hooks': 'error',
+      'react-hooks/exhaustive-deps': 'warn',
+      '@typescript-eslint/no-unused-vars': ['warn', { argsIgnorePattern: '^_' }],
+      '@typescript-eslint/no-explicit-any': 'warn',
+      'prefer-const': 'warn',
+      'no-var': 'error',
       'react/react-in-jsx-scope': 'off',
-      'no-unused-vars': 'off',
-      '@typescript-eslint/no-unused-vars': 'off',
-      '@typescript-eslint/no-explicit-any': 'off',
-      'prefer-const': 'off',
-      'no-var': 'off',
       'react/prop-types': 'off',
+      'react/no-unescaped-entities': 'off',
     },
   },
 ];

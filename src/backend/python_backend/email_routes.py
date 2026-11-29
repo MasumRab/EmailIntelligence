@@ -1,5 +1,6 @@
 import json
 import logging
+from typing import List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 
@@ -12,21 +13,21 @@ from .models import EmailCreate, EmailResponse, EmailUpdate
 from .performance_monitor import log_performance
 from .services.email_service import EmailService
 from .utils import create_log_data
-from .workflow_engine import WorkflowEngine
+from .workflow_engine import WorkflowEngine  # noqa: F811
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-@router.get("/api/emails", response_model=list[EmailResponse])
+@router.get("/api/emails", response_model=List[EmailResponse])
 @log_performance(operation="get_emails")
 async def get_emails(
     request: Request,
-    category_id: int | None = None,
-    search: str | None = None,
+    category_id: Optional[int] = None,
+    search: Optional[str] = None,
     limit: int = 50,
     offset: int = 0,
-    is_unread: bool | None = None,
+    is_unread: Optional[bool] = None,
     current_user: str = Depends(get_current_active_user),
     email_service: EmailService = Depends(get_email_service),
 ):

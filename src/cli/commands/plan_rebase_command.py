@@ -5,7 +5,7 @@ Implements the plan-rebase command for generating rebase plans.
 """
 
 from argparse import Namespace
-from typing import Any
+from typing import Any, Dict
 
 from .interface import Command
 
@@ -36,9 +36,11 @@ class PlanRebaseCommand(Command):
         parser.add_argument(
             "--branch", default="HEAD", help="Branch to plan rebase for (default: HEAD)"
         )
-        parser.add_argument("--output", required=True, help="Output file for rebase plan")
+        parser.add_argument(
+            "--output", required=True, help="Output file for rebase plan"
+        )
 
-    def get_dependencies(self) -> dict[str, Any]:
+    def get_dependencies(self) -> Dict[str, Any]:
         """
         Get required dependencies for this command.
 
@@ -51,7 +53,7 @@ class PlanRebaseCommand(Command):
             "planner": "RebasePlanner",
         }
 
-    def set_dependencies(self, dependencies: dict[str, Any]) -> None:
+    def set_dependencies(self, dependencies: Dict[str, Any]) -> None:
         """
         Set command dependencies.
 
@@ -83,6 +85,11 @@ class PlanRebaseCommand(Command):
 
             if not commits:
                 print("No commits found.")
+                try:
+                    with open(output_file, "w", encoding="utf-8") as f:
+                        f.write("No commits found.")
+                except Exception as e:
+                    pass
                 return 0
 
             # Classify each commit

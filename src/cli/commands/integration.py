@@ -6,97 +6,104 @@ This module bridges the modular command system with the CLI entry point.
 """
 
 import asyncio
-from typing import Any
+from typing import Any, Dict, Optional
 
 from .factory import CommandFactory
 from .registry import CommandRegistry
 
 
-def create_default_dependencies() -> dict[str, Any]:
+def create_default_dependencies() -> Dict[str, Any]:
     """
     Create default dependencies for all commands.
 
     Returns:
-        Dict mapping dependency names to instances
+        Dict mapping dependency names to instances or error strings
     """
     dependencies = {}
 
-    # Import dependencies lazily to avoid circular imports and handle missing modules
-    try:
-        from ..git.worktree import WorktreeManager
+    def try_import(name, factory_func):
+        try:
+            dependencies[name] = factory_func()
+        except ImportError as e:
+            dependencies[name] = f"Missing dependency: {str(e)}"
+        except Exception as e:
+            dependencies[name] = f"Error initializing dependency: {str(e)}"
 
-        dependencies["worktree_manager"] = WorktreeManager()
-    except ImportError:
-        dependencies["worktree_manager"] = None
+    def _create_worktree():
+        from ...git.worktree import WorktreeManager
 
-    try:
-        from ..git.conflict_detector import GitConflictDetector
+        return WorktreeManager()
 
-        dependencies["conflict_detector"] = GitConflictDetector()
-    except ImportError:
-        dependencies["conflict_detector"] = None
+    try_import("worktree_manager", _create_worktree)
 
-    try:
-        from ..git.repository import RepositoryOperations
+    def _create_conflict():
+        from ...git.conflict_detector import GitConflictDetector
 
-        dependencies["repository_ops"] = RepositoryOperations
-    except ImportError:
-        dependencies["repository_ops"] = None
+        return GitConflictDetector()
 
-    try:
-        from ..analysis.constitutional.analyzer import ConstitutionalAnalyzer
+    try_import("conflict_detector", _create_conflict)
 
-        dependencies["analyzer"] = ConstitutionalAnalyzer()
-    except ImportError:
-        dependencies["analyzer"] = None
+    def _create_repo():
+        from ...git.repository import RepositoryOperations
 
-    try:
-        from ..strategy.generator import StrategyGenerator
+        return RepositoryOperations
 
-        dependencies["strategy_generator"] = StrategyGenerator()
-    except ImportError:
-        dependencies["strategy_generator"] = None
+    try_import("repository_ops", _create_repo)
 
-    try:
-        from ..resolution.auto_resolver import AutoResolver
+    def _create_analyzer():
+        from ...analysis.constitutional.analyzer import ConstitutionalAnalyzer
 
-        dependencies["resolver"] = AutoResolver()
-    except ImportError:
-        dependencies["resolver"] = None
+        return ConstitutionalAnalyzer()
 
-    try:
-        from ..validation.validator import Validator
+    try_import("analyzer", _create_analyzer)
 
-        dependencies["validator"] = Validator()
-    except ImportError:
-        dependencies["validator"] = None
+    def _create_strategy():
+        from ...strategy.generator import StrategyGenerator
 
-    try:
-        from ..git.history import GitHistory
+        return StrategyGenerator()
 
-        dependencies["history"] = GitHistory()
-    except ImportError:
-        dependencies["history"] = None
+    try_import("strategy_generator", _create_strategy)
 
-    try:
-        from ..analysis.commits import CommitClassifier
+    def _create_resolver():
+        from ...resolution.auto_resolver import AutoResolver
 
-        dependencies["classifier"] = CommitClassifier()
-    except ImportError:
-        dependencies["classifier"] = None
+        return AutoResolver()
 
-    try:
-        from ..strategy.reordering import RebasePlanner
+    try_import("resolver", _create_resolver)
 
-        dependencies["planner"] = RebasePlanner()
-    except ImportError:
-        dependencies["planner"] = None
+    def _create_validator():
+        from ...validation.validator import Validator
+
+        return Validator()
+
+    try_import("validator", _create_validator)
+
+    def _create_history():
+        from ...git.history import GitHistory
+
+        return GitHistory()
+
+    try_import("history", _create_history)
+
+    def _create_classifier():
+        from ...git.history import CommitClassifier
+
+        return CommitClassifier()
+
+    try_import("classifier", _create_classifier)
+
+    def _create_planner():
+        from ...strategy.reordering import RebasePlanner
+
+        return RebasePlanner()
+
+    try_import("planner", _create_planner)
 
     return dependencies
 
 
 def create_command_factory(
-    dependencies: dict[str, Any] | None = None,
+    dependencies: Optional[Dict[str, Any]] = None,
 ) -> CommandFactory:
     """
     Create and configure the command factory with dependencies.
@@ -111,7 +118,7 @@ def create_command_factory(
     return CommandFactory(deps)
 
 
-def create_registry(factory: CommandFactory | None = None) -> CommandRegistry:
+def create_registry(factory: Optional[CommandFactory] = None) -> CommandRegistry:
     """
     Create and populate the command registry with all commands.
 
@@ -122,10 +129,44 @@ def create_registry(factory: CommandFactory | None = None) -> CommandRegistry:
         Configured CommandRegistry with all commands registered
     """
     from .analyze_command import AnalyzeCommand
-    from .analyze_history_command import AnalyzeHistoryCommand
-    from .plan_rebase_command import PlanRebaseCommand
     from .resolve_command import ResolveCommand
     from .validate_command import ValidateCommand
+    from .analyze_history_command import AnalyzeHistoryCommand
+    from .plan_rebase_command import PlanRebaseCommand
+    from .identify_command import IdentifyCommand
+    from .automation.mcp_sync import MCPSyncCommand
+    from .automation.monitor import MonitorCommand
+    from .guide import GuideCommand
+    from .ide import IDECommand
+    from .infra.deploy import DeployCommand
+    from .infra.backup import BackupCommand
+    from .infra.install_tools import InstallToolsCommand
+    from .infra.verify import VerifyCommand
+    from .agent.rule_sync import RuleSyncCommand
+    from .agent.scaffold import AgentScaffoldCommand
+    from .analysis.code_audit import AnalyzeCodeCommand
+    from .analysis.compare import CompareCommand
+    from .analysis.validate import ValidateCommand as CodeValidateCommand
+    from .git.analyze import AnalyzeCommand as GitAnalyzeCommand
+    from .git.align import GitAlignCommand
+    from .git.auto_resolve import GitAutoResolveCommand
+    from .git.branch_health import BranchHealthCommand
+    from .git.conflict_bisect import ConflictBisectCommand
+    from .git.conflicts import GitConflictsCommand
+    from .git.detect_rebased import DetectRebasedCommand
+    from .git.discover import GitDiscoverCommand
+    from .git.logic_drift import LogicDriftAnalyzerCommand
+    from .git.merge_semantic import GitMergeSemanticCommand
+    from .git.merge_smart import MergeSmartCommand
+    from .git.pr_extract import OrchExtractCommand
+    from .git.stash_resolve import StashResolveCommand
+    from .git.resolve import ResolveCommand as GitResolveCommand
+    from .git.topology import TopologyMapperCommand
+    from .git.verify_merge import VerifyMergeCommand
+    from .task.analyze_tasks import AnalyzeTasksCommand
+    from .task.cluster_branches import ClusterBranchesCommand
+    from .task.list_tasks import ListTasksCommand
+    from .task.taskmaster import TaskmasterCommand
 
     cmd_factory = factory or create_command_factory()
     registry = CommandRegistry(cmd_factory)
@@ -136,11 +177,49 @@ def create_registry(factory: CommandFactory | None = None) -> CommandRegistry:
     registry.register_command(ValidateCommand, "agent-4")
     registry.register_command(AnalyzeHistoryCommand, "agent-5")
     registry.register_command(PlanRebaseCommand, "agent-5")
+    registry.register_command(IdentifyCommand, "agent-5")
+
+    # Extracted commands
+    registry.register_command(MCPSyncCommand, agent="automation")
+    registry.register_command(MonitorCommand, agent="automation")
+    registry.register_command(GuideCommand, agent="docs")
+    registry.register_command(IDECommand, agent="developer")
+    registry.register_command(DeployCommand, agent="infra")
+    registry.register_command(BackupCommand, agent="infra")
+    registry.register_command(InstallToolsCommand, agent="infra")
+    registry.register_command(VerifyCommand, agent="infra")
+
+    # agent / analysis / git / task families (from cli-tree-followup)
+    registry.register_command(RuleSyncCommand, agent="agent")
+    registry.register_command(AgentScaffoldCommand, agent="agent")
+    registry.register_command(AnalyzeCodeCommand, agent="analysis")
+    registry.register_command(CompareCommand, agent="analysis")
+    registry.register_command(CodeValidateCommand, agent="analysis")
+    registry.register_command(GitAnalyzeCommand, agent="git")
+    registry.register_command(GitAlignCommand, agent="git")
+    registry.register_command(GitAutoResolveCommand, agent="git")
+    registry.register_command(BranchHealthCommand, agent="git")
+    registry.register_command(ConflictBisectCommand, agent="git")
+    registry.register_command(GitConflictsCommand, agent="git")
+    registry.register_command(DetectRebasedCommand, agent="git")
+    registry.register_command(GitDiscoverCommand, agent="git")
+    registry.register_command(LogicDriftAnalyzerCommand, agent="git")
+    registry.register_command(GitMergeSemanticCommand, agent="git")
+    registry.register_command(MergeSmartCommand, agent="git")
+    registry.register_command(OrchExtractCommand, agent="git")
+    registry.register_command(StashResolveCommand, agent="git")
+    registry.register_command(GitResolveCommand, agent="git")
+    registry.register_command(TopologyMapperCommand, agent="git")
+    registry.register_command(VerifyMergeCommand, agent="git")
+    registry.register_command(AnalyzeTasksCommand, agent="task")
+    registry.register_command(ClusterBranchesCommand, agent="task")
+    registry.register_command(ListTasksCommand, agent="task")
+    registry.register_command(TaskmasterCommand, agent="task")
 
     return registry
 
 
-def get_command_dispatcher(registry: CommandRegistry | None = None):
+def get_command_dispatcher(registry: Optional[CommandRegistry] = None):
     """
     Create a dispatcher function for CLI entry point.
 
@@ -150,7 +229,8 @@ def get_command_dispatcher(registry: CommandRegistry | None = None):
     Returns:
         Dispatcher function that takes command_name and args, returns exit code
     """
-    cmd_registry = registry or create_registry()
+    active_registry = registry or create_registry()
+    deps_state = create_default_dependencies()
 
     def dispatch(command_name: str, args) -> int:
         """
@@ -158,25 +238,45 @@ def get_command_dispatcher(registry: CommandRegistry | None = None):
 
         Args:
             command_name: Name of the command to execute
-            args: Parsed command-line arguments
+            args: Parsed command line arguments
 
         Returns:
-            Exit code (0 for success, 1 for failure)
+            int: Exit code from the command
         """
         try:
-            command = cmd_registry.get_command(command_name)
-            return asyncio.run(command.execute(args))
-        except ValueError as e:
-            print(f"Error: {e}")
-            return 1
+            command = active_registry.get_command(command_name)
+
+            missing = [
+                (n, deps_state[n])
+                for n in command.get_dependencies()
+                if isinstance(deps_state.get(n), str)
+            ]
+            if missing:
+                print(
+                    f"Error: '{command_name}' cannot run — required dependencies are unavailable:"
+                )
+                for name, reason in missing:
+                    print(f"  - {name}: {reason}")
+                return 2
+
+            # Check if command's execute method is a coroutine function
+            import inspect
+
+            if inspect.iscoroutinefunction(command.execute):
+                return asyncio.run(command.execute(args))
+            else:
+                return command.execute(args)
         except Exception as e:
-            print(f"Unexpected error: {e}")
+            import logging
+
+            logger = logging.getLogger(__name__)
+            logger.error(f"Error executing command '{command_name}': {str(e)}")
             return 1
 
     return dispatch
 
 
-def add_modular_arguments(subparsers) -> dict:
+def add_modular_arguments(subparsers) -> Dict:
     """
     Add modular command arguments to a subparsers group.
 
@@ -216,10 +316,14 @@ def setup_modular_cli(parser):
     )
 
     # Legacy mode (existing commands)
-    legacy_parser = mode_subparsers.add_parser("legacy", help="Use legacy command system")
+    legacy_parser = mode_subparsers.add_parser(
+        "legacy", help="Use legacy command system"
+    )
 
     # Modular mode
-    modular_parser = mode_subparsers.add_parser("modular", help="Use new modular command system")
+    modular_parser = mode_subparsers.add_parser(
+        "modular", help="Use new modular command system"
+    )
     modular_subparsers = modular_parser.add_subparsers(
         dest="modular_command", help="Modular command to execute"
     )

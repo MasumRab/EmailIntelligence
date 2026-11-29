@@ -1,9 +1,8 @@
 import asyncio
 import logging
 import time
-from collections.abc import Callable
 from enum import Enum
-from typing import Any
+from typing import Any, Callable, Dict, List, Optional
 
 import networkx as nx
 import psutil  # For memory monitoring
@@ -35,10 +34,10 @@ class Node:
         node_id: str,
         name: str,
         operation: Callable,
-        inputs: list[str],
-        outputs: list[str],
+        inputs: List[str],
+        outputs: List[str],
         failure_strategy: str = "stop",
-        conditional_expression: str | None = None,
+        conditional_expression: Optional[str] = None,
     ):
         self.node_id = node_id
         self.name = name
@@ -49,7 +48,7 @@ class Node:
         self.conditional_expression = conditional_expression  # Optional conditional for execution
         self.status = NodeExecutionStatus.PENDING
 
-    def execute(self, context: dict[str, Any]) -> dict[str, Any]:
+    def execute(self, context: Dict[str, Any]) -> Dict[str, Any]:
         """
         Executes the node's operation using the provided context.
         """
@@ -74,10 +73,7 @@ class Node:
 
         except Exception as e:
             self.status = NodeExecutionStatus.FAILED
-            logger.error(
-                f"Error executing node '{self.name}' ({self.node_id}): {e}",
-                exc_info=True,
-            )
+            logger.error(f"Error executing node '{self.name}' ({self.node_id}): {e}", exc_info=True)
             raise
 
 
@@ -86,7 +82,7 @@ class Workflow:
     Represents a processing workflow as a directed acyclic graph (DAG) of nodes.
     """
 
-    def __init__(self, name: str, nodes: dict[str, Node], connections: list[dict[str, str]]):
+    def __init__(self, name: str, nodes: Dict[str, Node], connections: List[Dict[str, str]]):
         self.name = name
         self.nodes = nodes
         self.connections = connections  # List of connections in the format
@@ -110,7 +106,7 @@ class Workflow:
 
         return graph
 
-    def get_execution_order(self) -> list[str]:
+    def get_execution_order(self) -> List[str]:
         """
         Get the execution order of nodes based on dependencies using topological sort.
         """
@@ -124,7 +120,7 @@ class Workflow:
             # If there's a cycle, raise an error
             raise ValueError("Workflow contains cycles, which are not allowed")
 
-    def validate(self) -> (bool, list[str]):
+    def validate(self) -> (bool, List[str]):
         """
         Validate the workflow before execution.
         Returns a tuple of (is_valid, list_of_errors).
@@ -224,7 +220,7 @@ class WorkflowRunner:
 
     def run(
         self,
-        initial_context: dict[str, Any],
+        initial_context: Dict[str, Any],
         memory_optimized: bool = False,
         parallel_execution: bool = False,
     ):
@@ -401,7 +397,7 @@ class WorkflowRunner:
                     if node_to_cleanup in self.node_results:
                         del self.node_results[node_to_cleanup]
                         logger.debug(
-                            f"Cleaned up results for node {node_to_cleanup} to optimize memory"
+                            f"Cleaned up results for node " f"{node_to_cleanup} to optimize memory"
                         )
 
     async def _run_parallel(self, execution_order, cleanup_schedule):
@@ -564,7 +560,7 @@ class WorkflowRunner:
             self.execution_stats["node_execution_times"][node_id] = execution_time
             raise
 
-    def _calculate_node_dependencies(self) -> dict[str, list[str]]:
+    def _calculate_node_dependencies(self) -> Dict[str, List[str]]:
         """Calculate which nodes each node depends on"""
         dependencies = {node_id: [] for node_id in self.workflow.nodes}
 
@@ -577,69 +573,49 @@ class WorkflowRunner:
 
         return dependencies
 
-    def _calculate_cleanup_schedule(self, execution_order: list[str]) -> dict[str, list[str]]:
+
+    def _calculate_cleanup_schedule(self, execution_order: List[str]) -> Dict[str, List[str]]:
         """
         Calculate which node results can be cleaned up after each node executes.
         This helps optimize memory usage by removing results that are no longer needed.
         """
-        cleanup_schedule = {}
+        cleanup_schedule = {node_id: [] for node_id in execution_order}
+        node_to_idx = {node_id: i for i, node_id in enumerate(execution_order)}
+        last_used_at = {node_id: -1 for node_id in execution_order}
 
-        # For each node in the execution order, determine which previous nodes' results
-        # are no longer needed after this node executes
+        for conn in self.workflow.connections:
+            from_node = conn["from"]["node_id"]
+            to_node = conn["to"]["node_id"]
+            if from_node in last_used_at:
+                last_used_at[from_node] = max(last_used_at[from_node], node_to_idx[to_node])
+
         for i, node_id in enumerate(execution_order):
-            cleanup_schedule[node_id] = []
-
-            # Check all previous nodes to see if their results are still needed
             for prev_node_id in execution_order[:i]:
-                # Check if any subsequent nodes need the result from prev_node_id
-                still_needed = False
-
-                for subsequent_node_id in execution_order[i + 1 :]:
-                    # Check if there's a connection from prev_node to subsequent_node
-                    for conn in self.workflow.connections:
-                        if (
-                            conn["from"]["node_id"] == prev_node_id
-                            and conn["to"]["node_id"] == subsequent_node_id
-                        ):
-                            still_needed = True
-                            break
-                    if still_needed:
-                        break
-
-                # If not still needed by any subsequent nodes, it can be cleaned up
-                if not still_needed:
+                if last_used_at[prev_node_id] <= i:
                     cleanup_schedule[node_id].append(prev_node_id)
 
         return cleanup_schedule
 
-    def _build_node_context(self, node_id: str) -> dict[str, Any]:
+
+    def _build_node_context(self, node_id: str) -> Dict[str, Any]:
         """
-        Build context for executing a specific node based on workflow connections.
-        Extracts input values from the execution context and previous node results.
+        Build the context for a specific node based on connections and available data.
         """
-        node = self.workflow.nodes.get(node_id)
-        if not node:
-            return {}
+        # Start with the main execution context
+        node_context = self.execution_context.copy()
 
-        node_context = {}
-
-        # First, check execution context for initial inputs
-        for input_key in node.inputs:
-            if input_key in self.execution_context:
-                node_context[input_key] = self.execution_context[input_key]
-
-        # Then, check connections to find which previous nodes produce which inputs
+        # Find all incoming connections to this node
         for conn in self.workflow.connections:
             if conn["to"]["node_id"] == node_id:
-                from_node_id = conn["from"]["node_id"]
-                output_key = conn["from"]["output"]
-                input_key = conn["to"]["input"]
+                source_node_id = conn["from"]["node_id"]
+                source_output = conn["from"]["output"]
+                target_input = conn["to"]["input"]
 
-                # Get the result from the source node
-                if from_node_id in self.node_results:
-                    from_result = self.node_results[from_node_id]
-                    if output_key in from_result:
-                        node_context[input_key] = from_result[output_key]
+                # If we have results from the source node, add them to the context
+                if source_node_id in self.node_results:
+                    source_results = self.node_results[source_node_id]
+                    if source_output in source_results:
+                        node_context[target_input] = source_results[source_output]
 
         return node_context
 

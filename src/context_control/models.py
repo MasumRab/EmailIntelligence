@@ -1,9 +1,11 @@
 """Base data models for Agent Context Control library."""
 
-from datetime import datetime
-from typing import Any
-
+from typing import Dict, List, Optional, Any
 from pydantic import BaseModel, Field
+from datetime import datetime, timezone
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 class ProjectConfig(BaseModel):
@@ -11,32 +13,38 @@ class ProjectConfig(BaseModel):
 
     # Project identification
     project_name: str = Field(..., description="Name of the project")
-    project_type: str = Field(..., description="Type of project (web, api, library, etc.)")
+    project_type: str = Field(
+        ..., description="Type of project (web, api, library, etc.)"
+    )
 
     # Agent behavior settings
-    max_context_length: int = Field(default=4096, description="Maximum context length for agents")
+    max_context_length: int = Field(
+        default=4096, description="Maximum context length for agents"
+    )
     enable_code_execution: bool = Field(
         default=False, description="Whether agents can execute code"
     )
-    enable_file_writing: bool = Field(default=False, description="Whether agents can write files")
+    enable_file_writing: bool = Field(
+        default=False, description="Whether agents can write files"
+    )
     enable_shell_commands: bool = Field(
         default=False, description="Whether agents can run shell commands"
     )
 
     # Model preferences
-    preferred_models: list[str] = Field(
+    preferred_models: List[str] = Field(
         default_factory=lambda: ["gpt-4", "claude-3"],
         description="Preferred AI models for this project",
     )
 
     # Custom agent settings
-    custom_settings: dict[str, Any] = Field(
+    custom_settings: Dict[str, Any] = Field(
         default_factory=dict, description="Project-specific custom settings"
     )
 
     # Metadata
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-    updated_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
 
     class Config:
         """Pydantic configuration."""
@@ -49,34 +57,36 @@ class ContextProfile(BaseModel):
 
     id: str = Field(..., description="Unique identifier for the context profile")
     name: str = Field(..., description="Human-readable name for the profile")
-    description: str | None = Field(None, description="Optional description of the profile")
+    description: Optional[str] = Field(
+        None, description="Optional description of the profile"
+    )
 
     # Environment mapping
-    branch_patterns: list[str] = Field(
+    branch_patterns: List[str] = Field(
         default_factory=list, description="Git branch patterns that match this profile"
     )
 
     # Context content
-    allowed_files: list[str] = Field(
+    allowed_files: List[str] = Field(
         default_factory=list, description="File patterns that agents can access"
     )
-    blocked_files: list[str] = Field(
+    blocked_files: List[str] = Field(
         default_factory=list, description="File patterns that agents cannot access"
     )
 
     # Agent behavior configuration
-    agent_settings: dict[str, Any] = Field(
+    agent_settings: Dict[str, Any] = Field(
         default_factory=dict, description="Agent-specific configuration settings"
     )
 
     # Project configuration (User Story 2)
-    project_config: ProjectConfig | None = Field(
+    project_config: Optional[ProjectConfig] = Field(
         default=None, description="Project-specific configuration settings"
     )
 
     # Metadata
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-    updated_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
     version: str = Field(default="1.0.0", description="Profile version")
 
     class Config:
@@ -92,34 +102,38 @@ class AgentContext(BaseModel):
     agent_id: str = Field(..., description="Unique identifier for the agent")
 
     # Environment information
-    branch_name: str | None = Field(None, description="Current Git branch name")
-    environment_type: str = Field(..., description="Type of environment (dev, staging, prod)")
+    branch_name: Optional[str] = Field(None, description="Current Git branch name")
+    environment_type: str = Field(
+        ..., description="Type of environment (dev, staging, prod)"
+    )
 
     # Context boundaries
-    accessible_files: list[str] = Field(
+    accessible_files: List[str] = Field(
         default_factory=list, description="Files the agent can currently access"
     )
-    restricted_files: list[str] = Field(
+    restricted_files: List[str] = Field(
         default_factory=list, description="Files the agent cannot access"
     )
 
     # Project configuration (User Story 2)
-    profile_config: ProjectConfig | None = Field(
+    profile_config: Optional[ProjectConfig] = Field(
         default=None, description="Project-specific configuration settings"
     )
 
     # Agent settings (inherited from profile)
-    agent_settings: dict[str, Any] = Field(
+    agent_settings: Dict[str, Any] = Field(
         default_factory=dict, description="Agent-specific configuration settings"
     )
 
     # Runtime state
-    is_active: bool = Field(default=True, description="Whether this context is currently active")
-    activated_at: datetime = Field(default_factory=datetime.utcnow)
-    last_validated: datetime | None = Field(None)
+    is_active: bool = Field(
+        default=True, description="Whether this context is currently active"
+    )
+    activated_at: datetime = Field(default_factory=utc_now)
+    last_validated: Optional[datetime] = Field(None)
 
     # Security tracking
-    access_log: list[dict[str, Any]] = Field(
+    access_log: List[Dict[str, Any]] = Field(
         default_factory=list, description="Log of file access attempts"
     )
 
@@ -133,9 +147,11 @@ class ContextValidationResult(BaseModel):
     """Result of context validation operations."""
 
     is_valid: bool = Field(..., description="Whether the context is valid")
-    errors: list[str] = Field(default_factory=list, description="Validation error messages")
-    warnings: list[str] = Field(default_factory=list, description="Validation warnings")
+    errors: List[str] = Field(
+        default_factory=list, description="Validation error messages"
+    )
+    warnings: List[str] = Field(default_factory=list, description="Validation warnings")
 
     # Additional metadata
-    validated_at: datetime = Field(default_factory=datetime.utcnow)
-    context_id: str | None = Field(None, description="ID of the validated context")
+    validated_at: datetime = Field(default_factory=utc_now)
+    context_id: Optional[str] = Field(None, description="ID of the validated context")

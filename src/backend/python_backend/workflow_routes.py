@@ -6,7 +6,7 @@ API routes for managing both legacy and node-based workflows.
 """
 
 import logging
-from typing import Any
+from typing import Any, Dict, List
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -14,15 +14,13 @@ from pydantic import BaseModel, Field
 # Import node-based workflow components
 from backend.node_engine.node_base import Workflow as NodeWorkflow
 from backend.node_engine.workflow_engine import WorkflowEngine
-from backend.node_engine.workflow_manager import (
-    workflow_manager as node_workflow_manager,
-)
+from backend.node_engine.workflow_manager import workflow_manager as node_workflow_manager
 from src.core.auth import get_current_active_user
 
 from .dependencies import get_workflow_engine
 
 logger = logging.getLogger(__name__)
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(get_current_active_user)])
 
 
 class WorkflowType:
@@ -50,19 +48,19 @@ class WorkflowCreate(BaseModel):
     workflow_type: str = Field(
         default="legacy", description="Type of workflow: 'legacy' or 'node_based'"
     )
-    models: dict[str, str] = Field(
+    models: Dict[str, str] = Field(
         default={},
         description="A dictionary mapping model types to model names for legacy workflows.",
     )
-    nodes: list[dict[str, Any]] = Field(
+    nodes: List[Dict[str, Any]] = Field(
         default=[], description="List of nodes for node-based workflows."
     )
-    connections: list[dict[str, str]] = Field(
+    connections: List[Dict[str, str]] = Field(
         default=[], description="List of connections for node-based workflows."
     )
 
 
-@router.get("/api/workflows", response_model=list[dict])
+@router.get("/api/workflows", response_model=List[dict])
 async def list_workflows(
     current_user: str = Depends(get_current_active_user),
     workflow_engine: WorkflowEngine = Depends(get_workflow_engine),
@@ -178,8 +176,7 @@ async def create_workflow(
     except Exception as e:
         logger.error(f"Failed to create workflow: {e}", exc_info=True)
         raise HTTPException(
-            status_code=500,
-            detail="An unexpected error occurred while creating the workflow.",
+            status_code=500, detail="An unexpected error occurred while creating the workflow."
         )
 
 
@@ -259,8 +256,7 @@ async def get_workflow(
             node_workflow = node_workflow_manager.load_workflow(workflow_name)
             if not node_workflow:
                 raise HTTPException(
-                    status_code=404,
-                    detail=f"Node-based workflow '{workflow_name}' not found",
+                    status_code=404, detail=f"Node-based workflow '{workflow_name}' not found"
                 )
 
             # Convert to appropriate response format
@@ -301,8 +297,7 @@ async def get_workflow(
             legacy_workflows = workflow_engine.list_workflows()
             if workflow_name not in legacy_workflows:
                 raise HTTPException(
-                    status_code=404,
-                    detail=f"Legacy workflow '{workflow_name}' not found",
+                    status_code=404, detail=f"Legacy workflow '{workflow_name}' not found"
                 )
 
             # Check if this is the active workflow
@@ -319,8 +314,7 @@ async def get_workflow(
     except Exception as e:
         logger.error(f"Failed to get workflow '{workflow_name}': {e}", exc_info=True)
         raise HTTPException(
-            status_code=500,
-            detail="An unexpected error occurred while retrieving the workflow.",
+            status_code=500, detail="An unexpected error occurred while retrieving the workflow."
         )
 
 
@@ -339,8 +333,7 @@ async def delete_workflow(
             success = node_workflow_manager.delete_workflow(workflow_name)
             if not success:
                 raise HTTPException(
-                    status_code=404,
-                    detail=f"Node-based workflow '{workflow_name}' not found",
+                    status_code=404, detail=f"Node-based workflow '{workflow_name}' not found"
                 )
 
             return {"message": f"Node-based workflow '{workflow_name}' deleted successfully."}
@@ -351,8 +344,7 @@ async def delete_workflow(
             legacy_workflows = workflow_engine.list_workflows()
             if workflow_name not in legacy_workflows:
                 raise HTTPException(
-                    status_code=404,
-                    detail=f"Legacy workflow '{workflow_name}' not found",
+                    status_code=404, detail=f"Legacy workflow '{workflow_name}' not found"
                 )
 
             # Note: Legacy system may not support direct deletion of individual workflows
@@ -365,6 +357,5 @@ async def delete_workflow(
     except Exception as e:
         logger.error(f"Failed to delete workflow '{workflow_name}': {e}", exc_info=True)
         raise HTTPException(
-            status_code=500,
-            detail="An unexpected error occurred while deleting the workflow.",
+            status_code=500, detail="An unexpected error occurred while deleting the workflow."
         )
