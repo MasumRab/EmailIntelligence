@@ -149,11 +149,10 @@ class EmailCache:
         self.cache_path = str(
             PathValidator.validate_and_resolve_db_path(cache_path, Path(cache_path).parent)
         )
-        import os
-        try:
-            os.makedirs(os.path.dirname(self.cache_path), exist_ok=True)
-        except Exception:
-            pass
+        # Ensure the database's parent directory exists (sqlite3.connect cannot
+        # create it and raises "unable to open database file" when it is absent).
+        if self.cache_path != ":memory:":
+            os.makedirs(os.path.dirname(self.cache_path) or ".", exist_ok=True)
         self.conn = sqlite3.connect(self.cache_path, check_same_thread=False)
         self._init_cache()
 
@@ -616,4 +615,3 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
-

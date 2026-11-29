@@ -18,7 +18,7 @@ from backend.plugins.plugin_manager import plugin_manager
 
 # Try to import security manager if available
 try:
-    from src.core.security import Permission, SecurityLevel, get_security_manager  # noqa: F401
+
 
     security_manager_available = True
 except ImportError:
