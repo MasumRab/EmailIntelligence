@@ -1,6 +1,8 @@
 import pytest
 from unittest.mock import AsyncMock
 
+from src.backend.python_backend.dependencies import get_category_service
+from src.backend.python_backend.models import BaseResponse
 from src.core.models import CategoryCreate
 
 
@@ -47,12 +49,12 @@ async def test_get_categories_db_error(client, mock_db_manager: AsyncMock):
     response = client.get("/api/categories")
 
     assert response.status_code == 500
-    assert "Failed to fetch categories" in response.json()["detail"]
+    assert response.json()["detail"]["message"].startswith("Failed to fetch categories")
     mock_db_manager.get_all_categories.assert_called_once()
 
 
 @pytest.mark.asyncio
-async def test_create_category_success(client, mock_db_manager: AsyncMock):
+async def test_create_category_success(client):
     """Test successful creation of a new category."""
     category_data = {
         "name": "New Category",
@@ -60,7 +62,14 @@ async def test_create_category_success(client, mock_db_manager: AsyncMock):
         "color": "#0000FF",
     }
     mock_created_category = {"id": 3, **category_data, "count": 0}
-    mock_db_manager.create_category.return_value = mock_created_category
+    # The route goes through CategoryService, whose get_db() calls the module function
+    # directly instead of going through FastAPI's dependency injection, so overriding
+    # get_db cannot reach it. Override the service the route actually resolves.
+    category_service = AsyncMock()
+    category_service.create_category.return_value = BaseResponse(
+        success=True, message="Category created successfully", data=mock_created_category
+    )
+    client.app.dependency_overrides[get_category_service] = lambda: category_service
 
     response = client.post("/api/categories", json=category_data)
 
@@ -70,7 +79,7 @@ async def test_create_category_success(client, mock_db_manager: AsyncMock):
     assert response_data["id"] == 3
 
     validated_category_data = CategoryCreate(**category_data).model_dump()
-    mock_db_manager.create_category.assert_called_once_with(validated_category_data)
+    category_service.create_category.assert_called_once_with(validated_category_data)
 
 
 def test_create_category_validation_error(client):
@@ -80,14 +89,31 @@ def test_create_category_validation_error(client):
     assert response.status_code == 422
 
 
-def test_create_category_db_error(client, mock_db_manager: AsyncMock):
+def test_create_category_db_error(client):
     """Test handling of a database error when creating a category."""
     category_data = {"name": "Error Category", "description": "Test DB error", "color": "#ABCDEF"}
-    mock_db_manager.create_category.side_effect = Exception("Database write error")
+    category_service = AsyncMock()
+    category_service.create_category.side_effect = Exception("Database write error")
+    client.app.dependency_overrides[get_category_service] = lambda: category_service
 
     response = client.post("/api/categories", json=category_data)
 
     assert response.status_code == 500
-    assert "Failed to create category" in response.json()["detail"]
+    assert response.json()["detail"]["message"].startswith("Failed to create category")
     validated_category_data = CategoryCreate(**category_data).model_dump()
-    mock_db_manager.create_category.assert_called_once_with(validated_category_data)
+    category_service.create_category.assert_called_once_with(validated_category_data)
+
+
+def test_create_category_service_reports_failure_as_500(client):
+    """A service that reports failure must surface as an error, not a 200 with null data."""
+    category_data = {"name": "Refused", "description": "d", "color": "#ABCDEF"}
+    category_service = AsyncMock()
+    category_service.create_category.return_value = BaseResponse(
+        success=False, message="Failed to create category", error="database said no"
+    )
+    client.app.dependency_overrides[get_category_service] = lambda: category_service
+
+    response = client.post("/api/categories", json=category_data)
+
+    assert response.status_code == 500
+    assert response.json()["detail"]["message"] == "database said no"
