@@ -72,6 +72,12 @@ def create_test_app():
     async def health():
         return {"status": "healthy"}
 
+    # Same error handlers the real app installs. Without them an application exception
+    # raised by a route is a bare 500 and the status code the route computed is lost.
+    from src.core.exception_handlers import register_exception_handlers
+
+    register_exception_handlers(app)
+
     return app
 
 
