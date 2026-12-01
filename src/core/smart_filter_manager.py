@@ -167,6 +167,10 @@ class SmartFilterManager:
         """Establishes and returns a database connection."""
         if self.conn:
             return self.conn
+        # Ensure the database's parent directory exists (sqlite3.connect cannot
+        # create it and raises "unable to open database file" when it is absent).
+        if self.db_path != ":memory:":
+            os.makedirs(os.path.dirname(self.db_path) or ".", exist_ok=True)
         conn = sqlite3.connect(self.db_path)
         conn.row_factory = sqlite3.Row
         return conn
