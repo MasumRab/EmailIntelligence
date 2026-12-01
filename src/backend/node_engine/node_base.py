@@ -94,14 +94,19 @@ class NodePort:
     def __init__(
         self,
         name: str,
-        data_type: Union[DataType, GenericType],
+        data_type: Union[DataType, GenericType, List[Union[DataType, GenericType]]],
         required: bool = True,
         description: str = "",
         *,
         default_value: Any = _UNSET,
     ):
         self.name = name
-        self.data_type = data_type
+        if isinstance(data_type, list):
+            self.data_type = DataType.ANY  # Default for UI/primary type
+            self.allowed_types = data_type
+        else:
+            self.data_type = data_type
+            self.allowed_types = [data_type]
         self.required = required
         self.description = description
         self.default_value = default_value
@@ -110,7 +115,7 @@ class NodePort:
 
     def __repr__(self):
         def_val_str = "<unset>" if self.default_value is _UNSET else repr(self.default_value)
-        return f"NodePort(name='{self.name}', data_type={self.data_type}, required={self.required}, default_value={def_val_str})"
+        return f"NodePort(name='{self.name}', data_type={self.data_type}, allowed_types={self.allowed_types}, required={self.required}, default_value={def_val_str})"
 
 
 class Connection:
@@ -236,6 +241,7 @@ class BaseNode(ABC):
                 {
                     "name": port.name,
                     "type": port.data_type.value,
+                    "allowed_types": [t.value if isinstance(t, DataType) else str(t) for t in port.allowed_types],
                     "required": port.required,
                     "description": port.description,
                 }
@@ -245,6 +251,7 @@ class BaseNode(ABC):
                 {
                     "name": port.name,
                     "type": port.data_type.value,
+                    "allowed_types": [t.value if isinstance(t, DataType) else str(t) for t in port.allowed_types],
                     "required": port.required,  # All outputs are required by definition
                     "description": port.description,
                 }
