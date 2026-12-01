@@ -105,7 +105,11 @@ class DatabaseManager(DataSource):
     """Optimized async database manager with in-memory caching, write-behind,
     and hybrid on-demand content loading."""
 
-    def __init__(self, config: DatabaseConfig = None):
+    def __init__(
+        self,
+        config: Optional[DatabaseConfig] = None,
+        caching_manager: Optional[EnhancedCachingManager] = None
+    ):
         """Initializes the DatabaseManager, setting up file paths and data caches."""
         # Support both new config-based initialization and legacy initialization
         if config is not None:
@@ -142,8 +146,8 @@ class DatabaseManager(DataSource):
         self.categories_by_name: Dict[str, Dict[str, Any]] = {}
         self.category_counts: Dict[int, int] = {}
 
-        # Enhanced caching system
-        self.caching_manager = EnhancedCachingManager()
+        # Enhanced caching system (with dependency injection)
+        self.caching_manager = caching_manager or EnhancedCachingManager()
 
         # Internal Cache for sorted emails
         self._sorted_emails_cache: Optional[List[Dict[str, Any]]] = None
@@ -963,12 +967,15 @@ class DatabaseManager(DataSource):
         return bool(updated_email)  # Return True if update was successful (not empty dict)
 
 # Factory functions and configuration management
-async def create_database_manager(config: DatabaseConfig) -> DatabaseManager:
+async def create_database_manager(
+    config: DatabaseConfig,
+    caching_manager: Optional[EnhancedCachingManager] = None
+) -> DatabaseManager:
     """
     Factory function to create and initialize a DatabaseManager instance.
     This implements the dependency injection approach for proper instance management.
     """
-    manager = DatabaseManager(config=config)
+    manager = DatabaseManager(config=config, caching_manager=caching_manager)
     await manager._ensure_initialized()
     return manager
 
