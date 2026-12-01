@@ -59,7 +59,13 @@ class DetectRebasedCommand(Command):
             git_wrapper = self._git_wrapper or GitWrapper(".")
             detector = RebaseDetector(git_wrapper)
 
-            rebased_branches = detector.identify_rebased_branches()
+            try:
+                rebased_branches = detector.identify_rebased_branches(
+                    since=args.since
+                )
+            except ValueError as exc:
+                print(f"Error: {exc}")
+                return 1
 
             if args.json:
                 import json

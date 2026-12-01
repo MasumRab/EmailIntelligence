@@ -22,12 +22,11 @@ class BranchHealthCommand(Command):
     """
     Command for analyzing branch health before rebasing.
 
-    This command wraps RebaseAnalyzer to provide health scores and
-    risk factors to help developers plan rebase strategies.
+    This command computes health scores and risk factors to help developers
+    plan rebase strategies.
     """
 
     def __init__(self):
-        self._analyzer = None
         self._repo_ops = None
 
     @property
@@ -78,13 +77,11 @@ class BranchHealthCommand(Command):
     def get_dependencies(self) -> Dict[str, Any]:
         """Return required dependencies."""
         return {
-            "rebase_analyzer": "RebaseAnalyzer",
             "repository_ops": "RepositoryOperations",
         }
 
     def set_dependencies(self, deps: Dict[str, Any]) -> None:
         """Set dependencies for the command."""
-        self._analyzer = deps.get("rebase_analyzer")
         self._repo_ops = deps.get("repository_ops")
 
     def _format_output(self, data: Dict[str, Any], output_format: str) -> str:
@@ -118,7 +115,6 @@ class BranchHealthCommand(Command):
     async def execute(self, args: Namespace) -> int:
         """Execute the branch-health command."""
         try:
-            from src.services.rebase_analyzer import RebaseAnalyzer
             from src.git.repository import RepositoryOperations
 
             branch = args.branch
