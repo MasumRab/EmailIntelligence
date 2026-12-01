@@ -63,10 +63,9 @@ jobs:
           node-version: '20'
           cache: 'npm'
 
-      - name: Install dependencies
-        if: steps.manifests.outputs.present == 'true'
-        run: npm ci --legacy-peer-deps
-
+      # `npm audit` reads package-lock.json; installing first only adds a failure
+      # mode (the root lock is validated more strictly by the npm shipped with
+      # node 20, which rejects the overrides-resolved tree).
       - name: Run npm audit
         if: steps.manifests.outputs.present == 'true'
         run: npm audit --audit-level=high || true
