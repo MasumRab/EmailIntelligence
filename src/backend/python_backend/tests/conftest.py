@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from backend.python_backend.dependencies import initialize_services
 from src.main import create_app
+from src.core.auth import get_current_active_user
 app = create_app()
 
 
@@ -83,6 +84,7 @@ def client(mock_db_manager, mock_ai_engine, mock_filter_manager, mock_workflow_e
     app.dependency_overrides[get_db] = lambda: mock_db_manager
     app.dependency_overrides[get_ai_engine] = lambda: mock_ai_engine
     app.dependency_overrides[get_filter_manager] = lambda: mock_filter_manager
+    app.dependency_overrides[get_current_active_user] = lambda: "test_user"
     app.dependency_overrides[get_workflow_engine] = lambda: mock_workflow_engine
 
     decorator_path = "backend.python_backend.performance_monitor.log_performance"
@@ -100,6 +102,7 @@ def client_with_real_workflows(mock_db_manager, mock_ai_engine, mock_filter_mana
     This is for testing the workflow and plugin discovery process.
     """
     from backend.python_backend.database import get_db
+    from backend.python_backend import dependencies as deps
     from backend.python_backend.dependencies import (
         get_ai_engine,
         get_filter_manager,
@@ -119,6 +122,7 @@ def client_with_real_workflows(mock_db_manager, mock_ai_engine, mock_filter_mana
     app.dependency_overrides[get_db] = lambda: mock_db_manager
     app.dependency_overrides[get_ai_engine] = lambda: mock_ai_engine
     app.dependency_overrides[get_filter_manager] = lambda: mock_filter_manager
+    app.dependency_overrides[get_current_active_user] = lambda: "test_user"
 
     # Manually run the startup events to initialize the real workflow engine
     # This is a bit of a hack, but necessary for this kind of integration test.
@@ -134,6 +138,8 @@ def client_with_real_workflows(mock_db_manager, mock_ai_engine, mock_filter_mana
 
     # Clean up
     app.dependency_overrides.clear()
-    # Reset the global instance so other tests are not affected
-    global _workflow_engine_instance
-    _workflow_engine_instance = None
+    # Reset the global instance so other tests are not affected. This must go through
+    # reset_workflow_engine(): a bare `global _workflow_engine_instance` here would
+    # rebind a name in THIS module, which never defined it, and leave the one in
+    # backend.python_backend.dependencies pointing at the real engine.
+    deps.reset_workflow_engine()

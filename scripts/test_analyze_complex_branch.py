@@ -30,8 +30,8 @@ class TestAnalyzeComplexBranch(unittest.TestCase):
             analyzer.analyze_branch("feature-branch", "main")
         
         output = captured_output.getvalue()
-        self.assertIn("SIMPLE", output)
-        self.assertIn("FAST-FORWARD MERGE", output)
+        self.assertIn("UP-TO-DATE", output)
+        self.assertIn("Fast-forward merge is possible", output)
         self.assertNotIn("COMPLEX", output)
 
     @patch('subprocess.run')
@@ -59,7 +59,7 @@ class TestAnalyzeComplexBranch(unittest.TestCase):
         
         output = captured_output.getvalue()
         self.assertIn("SIMPLE", output)
-        self.assertIn("STANDARD REBASE", output)
+        self.assertIn("Standard rebase recommended", output)
         self.assertNotIn("COMPLEX", output)
 
     @patch('subprocess.run')
@@ -87,7 +87,7 @@ class TestAnalyzeComplexBranch(unittest.TestCase):
         
         output = captured_output.getvalue()
         self.assertIn("COMPLEX", output)
-        self.assertIn("MULTILEVEL ITERATIVE REBASE", output)
+        self.assertIn("REBASE with conflict resolution", output)
 
     @patch('subprocess.run')
     def test_complex_branch_many_commits(self, mock_run):
@@ -114,7 +114,14 @@ class TestAnalyzeComplexBranch(unittest.TestCase):
         
         output = captured_output.getvalue()
         self.assertIn("COMPLEX", output)
-        self.assertIn("MULTILEVEL ITERATIVE REBASE", output)
+        self.assertIn("REBASE with conflict resolution", output)
         
+    def test_rejects_unsafe_refs(self):
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit):
+            analyzer.analyze_branch("-evil", "main")
+        self.assertIn("Invalid git reference", stderr.getvalue())
+
+
 if __name__ == '__main__':
     unittest.main()

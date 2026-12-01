@@ -29,7 +29,7 @@ from .security import validate_path_safety
 logger = logging.getLogger(__name__)
 
 # Globalized data directory at the project root
-DATA_DIR = "data"
+DATA_DIR = os.getenv("DATA_DIR", "data")
 EMAIL_CONTENT_DIR = os.path.join(DATA_DIR, "email_content")
 EMAILS_FILE = os.path.join(DATA_DIR, "emails.json.gz")
 CATEGORIES_FILE = os.path.join(DATA_DIR, "categories.json.gz")
@@ -169,6 +169,11 @@ class DatabaseManager(DataSource):
 
     def _get_email_content_path(self, email_id: int) -> str:
         """Returns the path for an individual email's content file."""
+        try:
+            email_id = int(email_id)
+        except (ValueError, TypeError):
+            raise ValueError(f"Invalid email_id format: {email_id}")
+
         return os.path.join(self.email_content_dir, f"{email_id}.json.gz")
 
     def _read_content_sync(self, content_path: str) -> Dict[str, Any]:
@@ -571,6 +576,35 @@ class DatabaseManager(DataSource):
         self.category_counts[new_id] = 0
         await self._save_data(DATA_TYPE_CATEGORIES)
         return category_record
+
+    async def get_user_by_username(self, username: str) -> Optional[Dict[str, Any]]:
+        """Return the user record with this username, or None.
+
+        ``src/core/auth.py:create_user`` calls this to decide whether a registration is
+        a duplicate. It did not exist, so that call raised AttributeError, the caller's
+        ``except Exception: return False`` swallowed it, and every registration failed
+        silently.
+        """
+        await self._ensure_initialized()
+        for user in self.users_data:
+            if user.get("username") == username:
+                return user
+        return None
+
+    async def create_user(self, user_data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Create a user record; return the existing one if the username is taken."""
+        await self._ensure_initialized()
+        existing_user = await self.get_user_by_username(user_data.get("username", ""))
+        if existing_user:
+            logger.warning(
+                f"User '{user_data.get('username')}' already exists. Returning existing."
+            )
+            return existing_user
+
+        user_record = {FIELD_ID: self._generate_id(self.users_data), **user_data}
+        self.users_data.append(user_record)
+        await self._save_data(DATA_TYPE_USERS)
+        return user_record
 
     async def _update_category_count(
         self, category_id: int, increment: bool = False, decrement: bool = False

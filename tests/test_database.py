@@ -1,18 +1,25 @@
 import pytest
+import pytest_asyncio
 import asyncio
 import os
 import time
-from src.core.database import DatabaseManager
+from src.core.database import DatabaseConfig, DatabaseManager
 
 
-@pytest.fixture
-async def db_manager():
-    """Fixture to set up an in-memory SQLite database for testing."""
-    manager = DatabaseManager(db_url=":memory:")
-    await manager.connect()
-    await manager.init_database()
+# pytest-asyncio runs in strict mode here (EI declares no [tool.pytest.ini_options]),
+# so an async fixture must come from pytest_asyncio.fixture; a plain pytest.fixture
+# is collected as a coroutine and every test that requests it errors at setup.
+@pytest_asyncio.fixture
+async def db_manager(tmp_path):
+    """Fixture to set up a temporary file-backed database for testing.
+
+    src.core.database.DatabaseManager takes a DatabaseConfig, not a SQLAlchemy
+    URL: it is a JSON-file store, so ":memory:" is meaningless here.
+    """
+    manager = DatabaseManager(DatabaseConfig(data_dir=str(tmp_path)))
+    await manager._ensure_initialized()
     yield manager
-    await manager.close()
+    await manager.shutdown()
 
 
 @pytest.mark.asyncio

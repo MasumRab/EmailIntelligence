@@ -50,8 +50,15 @@ async def create_filter(
     """
     try:
         description = filter_request_model.description or ""
+        # add_custom_filter takes (name, description, criteria, actions, priority).
+        # The handler passed three positional arguments and read a non-existent
+        # `.action` attribute, so every POST /api/filters returned 500.
         new_filter_object = filter_manager.add_custom_filter(
-            filter_request_model.criteria, filter_request_model.action, description
+            filter_request_model.name,
+            description,
+            filter_request_model.criteria.model_dump(by_alias=True),
+            filter_request_model.actions.model_dump(by_alias=True),
+            filter_request_model.priority,
         )
         return new_filter_object
     except Exception as e:
