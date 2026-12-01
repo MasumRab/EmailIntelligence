@@ -1,4 +1,4 @@
-import pytest
+import pytest  # noqa: F401
 from unittest.mock import AsyncMock
 
 from src.backend.python_backend.dependencies import get_category_service
