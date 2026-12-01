@@ -14,37 +14,59 @@ from argparse import Namespace
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-import libcst as cst
-from libcst import matchers as m
-
 from ..interface import Command
 
 logger = logging.getLogger(__name__)
 
-class ImportTransformer(cst.CSTTransformer):
-    """LibCST Transformer for surgical import remapping."""
-    def __init__(self, mapping: Dict[str, str]):
-        self.mapping = mapping
-        self.modified = False
 
-    def leave_Import(self, original_node: cst.Import, updated_node: cst.Import) -> cst.Import:
-        new_names = []
-        for name in updated_node.names:
-            old_name = name.name.value
-            if old_name in self.mapping:
-                new_names.append(name.with_changes(name=cst.Name(self.mapping[old_name])))
-                self.modified = True
-            else:
-                new_names.append(name)
-        return updated_node.with_changes(names=new_names)
+def _build_import_transformer(mapping: Dict[str, str]):
+    """Build a LibCST transformer lazily so ``--help`` works without libcst.
 
-    def leave_ImportFrom(self, original_node: cst.ImportFrom, updated_node: cst.ImportFrom) -> cst.ImportFrom:
-        if updated_node.module:
-            old_module = updated_node.module.value
-            if old_module in self.mapping:
-                self.modified = True
-                return updated_node.with_changes(module=cst.Name(self.mapping[old_module]))
-        return updated_node
+    Importing libcst at module scope used to take the whole command registry
+    down when the package was absent, which broke ``--help`` for every
+    command. The CST path is optional; ``--mode ast`` does not need it.
+    """
+    import libcst as cst
+    from libcst.helpers import get_full_name_for_node
+
+    def _remap(value: Optional[str]) -> Optional[str]:
+        """Map a dotted module name by its root, preserving the suffix."""
+        if not value:
+            return None
+        root = value.split(".")[0]
+        if root not in mapping:
+            return None
+        return mapping[root] + value[len(root):]
+
+    class ImportTransformer(cst.CSTTransformer):
+        """LibCST Transformer for surgical import remapping."""
+
+        def __init__(self, mapping: Dict[str, str]):
+            self.mapping = mapping
+            self.modified = False
+
+        def leave_Import(self, original_node: cst.Import, updated_node: cst.Import) -> cst.Import:
+            new_names = []
+            for name in updated_node.names:
+                mapped = _remap(get_full_name_for_node(name.name))
+                if mapped is None:
+                    new_names.append(name)
+                else:
+                    # Dotted targets must be parsed, not built with cst.Name
+                    # (which rejects identifiers containing '.').
+                    new_names.append(name.with_changes(name=cst.parse_expression(mapped)))
+                    self.modified = True
+            return updated_node.with_changes(names=new_names)
+
+        def leave_ImportFrom(self, original_node: cst.ImportFrom, updated_node: cst.ImportFrom) -> cst.ImportFrom:
+            if updated_node.module:
+                mapped = _remap(get_full_name_for_node(updated_node.module))
+                if mapped is not None:
+                    self.modified = True
+                    return updated_node.with_changes(module=cst.parse_expression(mapped))
+            return updated_node
+
+    return ImportTransformer(mapping)
 
 class ImportAuditCommand(Command):
     """
@@ -63,7 +85,7 @@ class ImportAuditCommand(Command):
     def add_arguments(self, parser: Any) -> None:
         parser.add_argument("--src", default="src", help="Source directory to analyze")
         parser.add_argument("--legacy-roots", default="backend", help="Comma-separated legacy root namespaces")
-        parser.add_argument("--new-prefix", default="src.backend", help="The target module prefix to remap to")
+        parser.add_argument("--new-prefix", default="src", help="The target module prefix to remap to")
         parser.add_argument("--fix", action="store_true", help="Apply transformations (lossless CST)")
         parser.add_argument("--map", help="Path to a custom JSON import mapping file")
         parser.add_argument("--mode", choices=["ast", "cst"], default="cst", help="Refactoring backend to use")
@@ -77,6 +99,13 @@ class ImportAuditCommand(Command):
         if not src_path.exists():
             print(f"❌ Error: Target path '{src_path}' not found.")
             return 1
+
+        if args.mode == "cst":
+            try:
+                import libcst  # noqa: F401
+            except ImportError:
+                print("❌ Error: --mode cst requires libcst. Install libcst or use --mode ast.")
+                return 1
 
         mapping = self._build_refactor_map(args)
         print(f"📋 Loaded {len(mapping)} refactoring rules.")
@@ -106,10 +135,12 @@ class ImportAuditCommand(Command):
     def _process_cst(self, file_path: Path, mapping: Dict[str, str], apply_fix: bool) -> bool:
         """High-fidelity processing preserving comments and exact whitespace."""
         try:
+            import libcst as cst
+
             content = file_path.read_text(encoding='utf-8')
             tree = cst.parse_module(content)
 
-            transformer = ImportTransformer(mapping)
+            transformer = _build_import_transformer(mapping)
             modified_tree = tree.visit(transformer)
             
             if transformer.modified and apply_fix:
@@ -133,7 +164,7 @@ class ImportAuditCommand(Command):
                 return False
             if apply_fix:
                 return self._apply_ast_changes(file_path, content, changes)
-            return False
+            return True
         except Exception:
             return False
 

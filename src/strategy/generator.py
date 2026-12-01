@@ -1,137 +1,202 @@
 """
-Strategy Generator Module
+Strategy generator for EmailIntelligence CLI
 
-Generates resolution strategies for conflicts based on analysis.
+Implements logic for generating resolution strategies.
 """
 
-from typing import Dict, List, Any, Optional
-from dataclasses import dataclass
-from enum import Enum
+from typing import List, Dict, Any
+from ..core.interfaces import IResolutionStrategy
+from ..core.conflict_models import Conflict, ResolutionStrategy, RiskLevel
+from ..utils.logger import get_logger
 
 
-class StrategyType(Enum):
-    CONTENT_MERGE = "content_merge"
-    SEMANTIC_MERGE = "semantic_merge"
-    STRUCTURAL_MERGE = "structural_merge"
-    VARIABLE_MERGE = "variable_merge"
-    IMPORT_MERGE = "import_merge"
-    MANUAL_REVIEW = "manual_review"
+logger = get_logger(__name__)
 
 
-@dataclass
-class ResolutionStrategy:
-    """Strategy for resolving conflicts."""
-    strategy_type: str
-    steps: List[Dict[str, Any]]
-    estimated_time: int
-    risk_assessment: Dict[str, Any]
-    confidence: float = 0.0
-
-
-class StrategyGenerator:
+class StrategyGenerator(IResolutionStrategy):
     """
-    Generates resolution strategies for conflicts based on analysis.
+    Generates resolution strategies for conflicts.
     """
     
     def __init__(self):
-        self.strategy_templates = {
-            "content": self._generate_content_strategy,
-            "merge": self._generate_merge_strategy,
-            "variable_assignment": self._generate_var_strategy,
-            "import": self._generate_import_strategy,
-            "structural": self._generate_structural_strategy,
-        }
+        self.strategies = {}
     
-    async def generate_strategy(self, conflicts: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        """Generate resolution strategies for a list of conflicts."""
-        strategies = []
+    async def generate_resolution_strategy(self, conflicts: List[Conflict]) -> ResolutionStrategy:
+        """
+        Generate a resolution strategy for the given conflicts.
+        
+        Args:
+            conflicts: List of conflicts to resolve
+            
+        Returns:
+            Resolution strategy
+        """
+        logger.info(f"Generating resolution strategy for {len(conflicts)} conflicts")
+        
+        # Determine the overall strategy type based on conflict types and severity
+        strategy_type = self._determine_strategy_type(conflicts)
+        
+        # Generate specific steps for each conflict
+        steps = self._generate_resolution_steps(conflicts)
+        
+        # Estimate time based on conflict count and severity
+        estimated_time = self._estimate_resolution_time(conflicts)
+        
+        # Assess risks
+        risk_assessment = self._assess_resolution_risks(conflicts)
+        
+        strategy = ResolutionStrategy(
+            strategy_type=strategy_type,
+            steps=steps,
+            estimated_time=estimated_time,
+            risk_assessment=risk_assessment
+        )
+        
+        logger.info(f"Resolution strategy generated: {strategy_type} with {len(steps)} steps")
+        return strategy
+    
+    def _determine_strategy_type(self, conflicts: List[Conflict]) -> str:
+        """Determine the appropriate strategy type based on conflicts."""
+        if not conflicts:
+            return "no_conflicts"
+        
+        # Count conflict types and severities
+        severity_counts = {}
+        type_counts = {}
+        
         for conflict in conflicts:
-            strategy = await self._generate_for_conflict(conflict)
-            strategies.append(strategy)
-        return strategies
+            severity_counts[conflict.severity] = severity_counts.get(conflict.severity, 0) + 1
+            type_counts[conflict.conflict_type] = type_counts.get(conflict.conflict_type, 0) + 1
+        
+        # Determine strategy based on highest severity
+        if severity_counts.get(RiskLevel.CRITICAL, 0) > 0:
+            return "critical_resolution"
+        elif severity_counts.get(RiskLevel.HIGH, 0) > 0:
+            return "high_priority_resolution"
+        elif severity_counts.get(RiskLevel.MEDIUM, 0) > 0:
+            return "standard_resolution"
+        else:
+            return "low_priority_resolution"
     
-    async def _generate_for_conflict(self, conflict: Dict[str, Any]) -> Dict[str, Any]:
-        """Generate strategy for a single conflict."""
-        conflict_type = conflict.get('type', 'content')
-        if conflict_type in self.strategy_templates:
-            return await self.strategy_templates[conflict_type](conflict)
-        return await self._generate_default_strategy(conflict)
+    def _generate_resolution_steps(self, conflicts: List[Conflict]) -> List[Dict[str, Any]]:
+        """Generate specific steps for resolving conflicts."""
+        steps = []
+        
+        for i, conflict in enumerate(conflicts):
+            step = {
+                "id": f"step_{i+1}",
+                "conflict_file": conflict.file_path,
+                "conflict_type": conflict.conflict_type.value,
+                "severity": conflict.severity.value,
+                "action": self._determine_action_for_conflict(conflict),
+                "description": f"Resolve conflict in {conflict.file_path}",
+                "dependencies": [],
+                "estimated_time": conflict.estimated_resolution_time
+            }
+            steps.append(step)
+        
+        return steps
     
-    async def _generate_content_strategy(self, conflict: Dict[str, Any]) -> Dict[str, Any]:
-        return {
-            "strategy_type": "content_merge",
-            "steps": [
-                {"action": "analyze_conflict_markers", "params": {}},
-                {"action": "identify_semantic_changes", "params": {}},
-                {"action": "merge_semantic_changes", "params": {}},
-                {"action": "validate_merged_result", "params": {}},
-            ],
-            "estimated_time": 30,
-            "risk_assessment": {"level": "medium", "factors": ["semantic_changes"]},
-            "confidence": 0.75
+    def _determine_action_for_conflict(self, conflict: Conflict) -> str:
+        """Determine the appropriate action for a specific conflict."""
+        if conflict.conflict_type.value in ["binary", "SEMANTIC"]:
+            return "manual_resolution"
+        elif conflict.conflict_type.value == "ARCHITECTURAL":
+            return "architectural_review"
+        elif conflict.severity == RiskLevel.CRITICAL:
+            return "expert_review"
+        else:
+            return "standard_merge"
+    
+    def _estimate_resolution_time(self, conflicts: List[Conflict]) -> int:
+        """Estimate total resolution time."""
+        if not conflicts:
+            return 0
+        
+        # Base time calculation
+        base_time = sum(c.estimated_resolution_time for c in conflicts)
+        
+        # Add overhead based on conflict count and severity
+        overhead = len(conflicts) * 5  # 5 minutes per conflict for coordination
+        
+        # Add severity multiplier
+        severity_multiplier = 1.0
+        for conflict in conflicts:
+            if conflict.severity == RiskLevel.CRITICAL:
+                severity_multiplier *= 2.0
+            elif conflict.severity == RiskLevel.HIGH:
+                severity_multiplier *= 1.5
+        
+        total_time = int((base_time + overhead) * severity_multiplier)
+        return max(total_time, 10)  # Minimum 10 minutes
+    
+    def _assess_resolution_risks(self, conflicts: List[Conflict]) -> Dict[str, Any]:
+        """Assess risks associated with the resolution."""
+        risk_assessment = {
+            "overall_risk_level": self._determine_overall_risk_level(conflicts),
+            "breaking_changes_risk": self._assess_breaking_changes_risk(conflicts),
+            "performance_impact_risk": self._assess_performance_risk(conflicts),
+            "security_risk": self._assess_security_risk(conflicts),
+            "recommendations": self._generate_risk_recommendations(conflicts)
         }
+        
+        return risk_assessment
     
-    async def _generate_merge_strategy(self, conflict: Dict[str, Any]) -> Dict[str, Any]:
-        return {
-            "strategy_type": "merge_resolution",
-            "steps": [
-                {"action": "identify_common_ancestor", "params": {}},
-                {"action": "apply_three_way_merge", "params": {}},
-                {"action": "validate_merged_result", "params": {}},
-            ],
-            "estimated_time": 45,
-            "risk_assessment": {"level": "medium", "factors": ["merge_conflicts"]},
-            "confidence": 0.8
-        }
+    def _determine_overall_risk_level(self, conflicts: List[Conflict]) -> str:
+        """Determine the overall risk level."""
+        if not conflicts:
+            return "none"
+        
+        critical_count = sum(1 for c in conflicts if c.severity == RiskLevel.CRITICAL)
+        high_count = sum(1 for c in conflicts if c.severity == RiskLevel.HIGH)
+        
+        if critical_count > 0:
+            return "critical"
+        elif high_count > 0:
+            return "high"
+        elif len(conflicts) > 5:
+            return "medium"
+        else:
+            return "low"
     
-    async def _generate_var_strategy(self, conflict: Dict[str, Any]) -> Dict[str, Any]:
-        return {
-            "strategy_type": "variable_merge",
-            "steps": [
-                {"action": "extract_variables", "params": {}},
-                {"action": "merge_values_intelligently", "params": {}},
-                {"action": "validate_merged_values", "params": {}},
-            ],
-            "estimated_time": 20,
-            "risk_assessment": {"level": "low", "factors": ["variable_conflict"]},
-            "confidence": 0.85
-        }
+    def _assess_breaking_changes_risk(self, conflicts: List[Conflict]) -> str:
+        """Assess risk of breaking changes."""
+        for conflict in conflicts:
+            if "api" in conflict.file_path.lower() or "interface" in conflict.file_path.lower():
+                return "high"
+        
+        return "medium" if len(conflicts) > 3 else "low"
     
-    async def _generate_import_strategy(self, conflict: Dict[str, Any]) -> Dict[str, Any]:
-        return {
-            "strategy_type": "import_merge",
-            "steps": [
-                {"action": "collect_all_imports", "params": {}},
-                {"action": "deduplicate_imports", "params": {}},
-                {"action": "sort_imports", "params": {}},
-                {"action": "resolve_conflicting_imports", "params": {}},
-            ],
-            "estimated_time": 15,
-            "risk_assessment": {"level": "low", "factors": ["import_conflict"]},
-            "confidence": 0.9
-        }
+    def _assess_performance_risk(self, conflicts: List[Conflict]) -> str:
+        """Assess performance impact risk."""
+        for conflict in conflicts:
+            if "performance" in conflict.file_path.lower() or "cache" in conflict.file_path.lower():
+                return "high"
+        
+        return "low"
     
-    async def _generate_structural_strategy(self, conflict: Dict[str, Any]) -> Dict[str, Any]:
-        return {
-            "strategy_type": "structural_merge",
-            "steps": [
-                {"action": "analyze_ast_structure", "params": {}},
-                {"action": "merge_ast_nodes", "params": {}},
-                {"action": "validate_syntax", "params": {}},
-                {"action": "run_tests", "params": {}},
-            ],
-            "estimated_time": 60,
-            "risk_assessment": {"level": "high", "factors": ["structural_changes"]},
-            "confidence": 0.6
-        }
+    def _assess_security_risk(self, conflicts: List[Conflict]) -> str:
+        """Assess security risk."""
+        for conflict in conflicts:
+            if "auth" in conflict.file_path.lower() or "security" in conflict.file_path.lower():
+                return "high"
+        
+        return "medium" if len(conflicts) > 5 else "low"
     
-    async def _generate_default_strategy(self, conflict: Dict[str, Any]) -> Dict[str, Any]:
-        return {
-            "strategy_type": "manual_review",
-            "steps": [
-                {"action": "flag_for_manual_review", "params": {}},
-            ],
-            "estimated_time": 60,
-            "risk_assessment": {"level": "high", "factors": ["unknown_conflict_type"]},
-            "confidence": 0.3
-        }
+    def _generate_risk_recommendations(self, conflicts: List[Conflict]) -> List[str]:
+        """Generate risk mitigation recommendations."""
+        recommendations = []
+        
+        if self._determine_overall_risk_level(conflicts) in ["high", "critical"]:
+            recommendations.append("Perform thorough testing before merging")
+            recommendations.append("Get additional code review")
+        
+        if self._assess_breaking_changes_risk(conflicts) == "high":
+            recommendations.append("Update API documentation")
+            recommendations.append("Check backward compatibility")
+        
+        if self._assess_security_risk(conflicts) == "high":
+            recommendations.append("Perform security review")
+            recommendations.append("Run security scanning tools")
+        
+        return recommendations
