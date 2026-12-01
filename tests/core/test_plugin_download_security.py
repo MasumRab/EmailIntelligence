@@ -1,30 +1,29 @@
 
 import pytest
-import asyncio  # noqa: F401
-from pathlib import Path
+import asyncio
 from unittest.mock import MagicMock, patch, AsyncMock
 from src.core.plugin_manager import PluginManager, SecurityError
 
 @pytest.mark.asyncio
-async def test_download_file_rejects_file_scheme():
+async def test_download_file_rejects_file_scheme(tmp_path):
     pm = PluginManager()
-    dest_path = Path("test_dest.zip")
+    dest_path = tmp_path / "dest.zip"
     url = "file:///etc/passwd"
 
     with pytest.raises(SecurityError, match="Invalid URL scheme: file"):
         await pm._download_file(url, dest_path)
 
 @pytest.mark.asyncio
-async def test_download_file_rejects_ftp_scheme():
+async def test_download_file_rejects_ftp_scheme(tmp_path):
     pm = PluginManager()
-    dest_path = Path("test_dest.zip")
+    dest_path = tmp_path / "dest.zip"
     url = "ftp://example.com/file.zip"
 
     with pytest.raises(SecurityError, match="Invalid URL scheme: ftp"):
         await pm._download_file(url, dest_path)
 
 @pytest.mark.asyncio
-async def test_download_file_allows_http_and_https():
+async def test_download_file_allows_http_and_https(tmp_path):
     # We mock httpx to avoid actual network calls
     with patch("httpx.AsyncClient") as mock_client_cls:
         mock_client = AsyncMock()
@@ -45,18 +44,14 @@ async def test_download_file_allows_http_and_https():
         mock_client.stream.return_value.__aenter__.return_value = mock_response
 
         pm = PluginManager()
-        dest_path = Path("test_valid_download.zip")
+        dest_path = tmp_path / "valid_download.zip"
 
-        try:
-            await pm._download_file("https://example.com/plugin.zip", dest_path)
-            assert dest_path.exists()
-            assert dest_path.read_bytes() == b"chunk1chunk2"
-        finally:
-            if dest_path.exists():
-                dest_path.unlink()
+        await pm._download_file("https://example.com/plugin.zip", dest_path)
+        assert dest_path.exists()
+        assert dest_path.read_bytes() == b"chunk1chunk2"
 
 @pytest.mark.asyncio
-async def test_download_file_timeout():
+async def test_download_file_timeout(tmp_path):
     # Verify timeout configuration
     with patch("httpx.AsyncClient") as mock_client_cls:
         mock_client = AsyncMock()
@@ -66,7 +61,7 @@ async def test_download_file_timeout():
         mock_client.stream = MagicMock()
 
         pm = PluginManager()
-        dest_path = Path("test_timeout.zip")
+        dest_path = tmp_path / "timeout.zip"
 
         # We assume the call fails or succeeds, but we check if timeout was passed
         mock_response = AsyncMock()
@@ -75,7 +70,7 @@ async def test_download_file_timeout():
 
         try:
             await pm._download_file("https://example.com/slow.zip", dest_path)
-        except:  # noqa: E722
+        except:
             pass
 
         # Check that AsyncClient was initialized with timeout

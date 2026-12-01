@@ -5,6 +5,7 @@ Test suite for MFA implementation
 import asyncio  # noqa: F401
 
 import pytest
+import pytest_asyncio
 
 from src.core.database import DatabaseManager
 from src.core.mfa import MFAService
@@ -15,7 +16,9 @@ def mfa_service():
     return MFAService()
 
 
-@pytest.fixture
+# Strict asyncio mode: an async fixture must be declared through pytest_asyncio,
+# or every test that requests it errors at setup.
+@pytest_asyncio.fixture
 async def db_manager():
     db = DatabaseManager()
     await db._ensure_initialized()

@@ -23,7 +23,12 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 # Create a minimal test app without gradio dependencies
 def create_test_app():
-    """Create a minimal FastAPI app for testing without gradio."""
+    """Create a FastAPI app for testing without gradio, with the routers under test mounted.
+
+    The routers are mounted here rather than by importing ``src.main`` because that entry
+    point pulls in gradio. Without them the only route on the app was ``/health``, so every
+    test that calls a real endpoint asserted against a 404 and could never pass.
+    """
     app = FastAPI(title="Test App", version="1.0.0")
 
     # Add basic CORS
@@ -37,10 +42,41 @@ def create_test_app():
         allow_headers=["*"],
     )
 
+    # The routers below declare ``Depends(get_current_active_user)``. Override it so the
+    # route tests exercise their handlers; the auth wall has its own tests.
+    from src.core.auth import get_current_active_user
+
+    app.dependency_overrides[get_current_active_user] = lambda: "test-user"
+
+    from src.backend.python_backend import (
+        ai_routes,
+        category_routes,
+        dashboard_routes,
+        filter_routes,
+        gmail_routes,
+    )
+    from src.core import plugin_routes
+
+    for module in (
+        ai_routes,
+        category_routes,
+        dashboard_routes,
+        filter_routes,
+        gmail_routes,
+        plugin_routes,
+    ):
+        app.include_router(module.router)
+
     # Add a simple health endpoint
     @app.get("/health")
     async def health():
         return {"status": "healthy"}
+
+    # Same error handlers the real app installs. Without them an application exception
+    # raised by a route is a bare 500 and the status code the route computed is lost.
+    from src.core.exception_handlers import register_exception_handlers
+
+    register_exception_handlers(app)
 
     return app
 
@@ -61,6 +97,12 @@ def setup_test_environment():
     # Create test data directory if it doesn't exist
     test_data_dir = os.path.join(os.path.dirname(__file__), "..", "test_data")
     os.makedirs(test_data_dir, exist_ok=True)
+
+    # smart_filters.py resolves its SQLite file against ``<repo>/src/data`` at import time
+    # (filter_routes instantiates SmartFilterManager on import). Create the directory or the
+    # import fails with "unable to open database file" on a fresh checkout.
+    src_data_dir = os.path.join(os.path.dirname(__file__), "..", "src", "data")
+    os.makedirs(src_data_dir, exist_ok=True)
 
 
 # from src.core.database import get_db  # FIXME: get_db function doesn't exist
@@ -151,12 +193,17 @@ def client(mock_db_manager: AsyncMock):
     Provides a TestClient with the database dependency overridden.
     This fixture ensures that API endpoints use the mock_db_manager instead of a real database.
     """
+    # ``get_db`` does exist; the old FIXME looked for it in ``src.core.database``, but the
+    # routers import it from ``backend.python_backend.database``. Both are overridden here
+    # because the route modules use one provider or the other depending on age.
+    from src.backend.python_backend.database import get_db
+
     app = create_app()
-    # app.dependency_overrides[get_db] = lambda: mock_db_manager  # FIXME: get_db doesn't exist
+    app.dependency_overrides[get_db] = lambda: mock_db_manager
     app.dependency_overrides[get_data_source] = lambda: mock_db_manager
 
     with TestClient(app) as test_client:
         yield test_client
 
-    # del app.dependency_overrides[get_db]  # FIXME: get_db doesn't exist
+    del app.dependency_overrides[get_db]
     del app.dependency_overrides[get_data_source]
