@@ -110,7 +110,7 @@ class MergeVerifier:
     def _resolve_commit(self, name: str, required: bool = True):
         try:
             return self.git_wrapper.get_commit_by_hexsha(name)
-        except (git.BadName, git.BadObject, ValueError, KeyError):
+        except (git.BadName, git.BadObject, git.GitCommandError, ValueError, KeyError):
             if required:
                 raise ValueError(f"Unknown revision: {name}")
             return None
@@ -150,7 +150,7 @@ class MergeVerifier:
                 records = self.diff_parser.parse_diff_for_changes(
                     self.git_wrapper.get_commit_diff(commit)
                 )
-            except (git.BadName, git.BadObject, ValueError, KeyError):
+            except (git.BadName, git.BadObject, git.GitCommandError, ValueError, KeyError):
                 missing_commits.append(
                     {
                         "commit_hexsha": narrative.commit_hexsha,

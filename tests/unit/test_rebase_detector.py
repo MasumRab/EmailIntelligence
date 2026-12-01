@@ -1,4 +1,5 @@
 import subprocess
+import time
 
 from src.lib.git_wrapper import GitWrapper
 from src.services.rebase_detector import RebaseDetector
@@ -30,6 +31,8 @@ def test_detects_real_rebase(tmp_path):
     commit_file(tmp_path, "main.txt", "main\n", "main work")
     run(tmp_path, "checkout", "-q", "feature")
     run(tmp_path, "rebase", "main")
+    # Detect from a different checkout: branch reflogs must be scanned too.
+    run(tmp_path, "checkout", "-q", "main")
 
     detector = RebaseDetector(GitWrapper(tmp_path))
     assert detector.identify_rebased_branches() == ["feature"]
@@ -46,6 +49,7 @@ def test_since_filter_excludes_old_rebases(tmp_path):
     commit_file(tmp_path, "main.txt", "main\n", "main work")
     run(tmp_path, "checkout", "-q", "feature")
     run(tmp_path, "rebase", "main")
+    run(tmp_path, "checkout", "-q", "main")
 
     detector = RebaseDetector(GitWrapper(tmp_path))
     assert detector.identify_rebased_branches(since="1 hour ago") == ["feature"]
@@ -74,3 +78,25 @@ def test_no_rebase_returns_empty(tmp_path):
 
     detector = RebaseDetector(GitWrapper(tmp_path))
     assert detector.identify_rebased_branches() == []
+
+
+def test_branch_reflog_is_scanned_even_when_head_has_no_rebase_entry(tmp_path):
+    subprocess.run(["git", "init", "-q", "-b", "main", str(tmp_path)], check=True)
+    run(tmp_path, "config", "user.email", "t@example.com")
+    run(tmp_path, "config", "user.name", "T")
+    commit_file(tmp_path, "base.txt", "base\n", "base")
+    run(tmp_path, "checkout", "-q", "-b", "feature")
+    commit_file(tmp_path, "feature.txt", "feature\n", "feature work")
+    run(tmp_path, "checkout", "-q", "main")
+
+    # Record a rebase only in the feature branch's reflog; HEAD never rebased.
+    sha = run(tmp_path, "rev-parse", "feature")
+    log_path = tmp_path / ".git" / "logs" / "refs" / "heads" / "feature"
+    with open(log_path, "a", encoding="utf-8") as handle:
+        handle.write(
+            f"{sha} {sha} T <t@example.com> {int(time.time())} +0000"
+            f"\trebase (finish): refs/heads/feature onto {sha}\n"
+        )
+
+    detector = RebaseDetector(GitWrapper(tmp_path))
+    assert detector.identify_rebased_branches() == ["feature"]
