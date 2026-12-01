@@ -59,7 +59,7 @@ class VerifyMergeCommand(Command):
             from src.lib.git_wrapper import GitWrapper
             from src.services.merge_verifier import MergeVerifier
 
-            git_wrapper = self._git_wrapper or GitWrapper()
+            git_wrapper = self._git_wrapper or GitWrapper(".")
             verifier = MergeVerifier(git_wrapper)
 
             result = verifier.verify(args.merged_branch)
