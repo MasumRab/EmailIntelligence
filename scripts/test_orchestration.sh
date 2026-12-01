@@ -20,19 +20,23 @@ PASSED_TESTS=0
 
 # Logging functions
 log_info() {
-    printf "%b%s\n" "${BLUE}[INFO]${NC} " "$1"
+    local clean_msg=$(printf '%q' "$1")
+    printf "%b%s\n" "${BLUE}[INFO]${NC} " "${clean_msg}"
 }
 
 log_success() {
-    printf "%b%s\n" "${GREEN}[PASS]${NC} " "$1"
+    local clean_msg=$(printf '%q' "$1")
+    printf "%b%s\n" "${GREEN}[PASS]${NC} " "${clean_msg}"
 }
 
 log_warning() {
-    printf "%b%s\n" "${YELLOW}[WARN]${NC} " "$1"
+    local clean_msg=$(printf '%q' "$1")
+    printf "%b%s\n" "${YELLOW}[WARN]${NC} " "${clean_msg}"
 }
 
 log_error() {
-    printf "%b%s\n" "${RED}[FAIL]${NC} " "$1"
+    local clean_msg=$(printf '%q' "$1")
+    printf "%b%s\n" "${RED}[FAIL]${NC} " "${clean_msg}"
 }
 
 # Test runner

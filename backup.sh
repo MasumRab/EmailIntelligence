@@ -20,19 +20,23 @@ NC='\033[0m'
 
 # Logging functions
 log_info() {
-    printf "%b%s\n" "${BLUE}[INFO]${NC} " "$(date '+%Y-%m-%d %H:%M:%S') - $1"
+    local clean_msg=$(printf '%q' "$1")
+    printf "%b%s\n" "${BLUE}[INFO]${NC} " "$(date '+%Y-%m-%d %H:%M:%S') - ${clean_msg}"
 }
 
 log_success() {
-    printf "%b%s\n" "${GREEN}[SUCCESS]${NC} " "$(date '+%Y-%m-%d %H:%M:%S') - $1"
+    local clean_msg=$(printf '%q' "$1")
+    printf "%b%s\n" "${GREEN}[SUCCESS]${NC} " "$(date '+%Y-%m-%d %H:%M:%S') - ${clean_msg}"
 }
 
 log_warning() {
-    printf "%b%s\n" "${YELLOW}[WARNING]${NC} " "$(date '+%Y-%m-%d %H:%M:%S') - $1"
+    local clean_msg=$(printf '%q' "$1")
+    printf "%b%s\n" "${YELLOW}[WARNING]${NC} " "$(date '+%Y-%m-%d %H:%M:%S') - ${clean_msg}"
 }
 
 log_error() {
-    printf "%b%s\n" "${RED}[ERROR]${NC} " "$(date '+%Y-%m-%d %H:%M:%S') - $1"
+    local clean_msg=$(printf '%q' "$1")
+    printf "%b%s\n" "${RED}[ERROR]${NC} " "$(date '+%Y-%m-%d %H:%M:%S') - ${clean_msg}"
 }
 
 # Create backup
