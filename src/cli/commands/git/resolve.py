@@ -1,9 +1,10 @@
 """
 Resolve Command Module
 
-Implements the resolve command for conflict resolution.
+Resolves an individual index conflict with a deterministic strategy.
 """
 
+import json
 from argparse import Namespace
 from typing import Any, Dict
 
@@ -14,9 +15,10 @@ class ResolveCommand(Command):
     """
     Command for resolving specific conflicts using strategies.
 
-    This command provides a framework for resolving individual conflicts
-    with specific strategies. Currently provides a stub implementation
-    that can be extended with AutoResolver integration.
+    The conflict id is the conflicted path.  Supported strategies are
+    ``take_ours``/``ours``, ``take_theirs``/``theirs``, ``union``/``both`` and
+    ``semantic``.  ``semantic`` is advisory only: it reports what an optional
+    semantic backend could do and exits non-zero without touching the index.
     """
 
     @property
@@ -28,49 +30,57 @@ class ResolveCommand(Command):
         return "Resolve a specific conflict using a strategy"
 
     def add_arguments(self, parser: Any) -> None:
-        """
-        Add command-specific arguments.
-
-        Args:
-            parser: ArgumentParser subparser for this command
-        """
-        parser.add_argument("conflict_id", help="ID of the conflict to resolve")
-        parser.add_argument("strategy_id", help="ID of the strategy to use")
+        """Add command-specific arguments."""
+        parser.add_argument(
+            "conflict_id", help="Path of the conflicted file to resolve"
+        )
+        parser.add_argument(
+            "strategy_id",
+            help=(
+                "Resolution strategy: take_ours|ours, take_theirs|theirs, "
+                "union|both, semantic"
+            ),
+        )
+        parser.add_argument("--json", action="store_true", help="Output as JSON")
 
     def get_dependencies(self) -> Dict[str, Any]:
-        """
-        Get required dependencies for this command.
-
-        Returns:
-            Dict mapping dependency names to types
-        """
-        return {
-            "resolver": "AutoResolver",
-            "validator": "Validator",
-        }
+        """The engine is imported lazily; no global dependencies are required."""
+        return {}
 
     def set_dependencies(self, dependencies: Dict[str, Any]) -> None:
-        """
-        Set command dependencies.
-
-        Args:
-            dependencies: Dict of dependency instances
-        """
-        self._resolver = dependencies.get("resolver")
-        self._validator = dependencies.get("validator")
+        """No injectable dependencies are used."""
+        self._injected_dependencies = dependencies
 
     async def execute(self, args: Namespace) -> int:
-        """
-        Execute the resolve command.
+        """Execute the resolve command."""
+        try:
+            from src.core.resolution.engine import IndexResolver
 
-        The conflict-resolution engine this command was written against
-        (``src.core.resolution.engine``) does not exist in this tree; the real
-        resolver is ``src/resolution/auto_resolver.py`` with a different,
-        asynchronous API. Until the command is rewired, report that honestly
-        instead of failing with a misleading "dependencies not available".
-        """
-        print(
-            "Error: Conflict resolution is not implemented. "
-            "Use `git-conflicts` to find conflicts and resolve them with git."
-        )
-        return 1
+            resolver = IndexResolver(".")
+            outcome = resolver.resolve_path(args.conflict_id, args.strategy_id)
+
+            if args.json:
+                print(json.dumps(outcome.to_dict(), indent=2))
+            else:
+                print(f"Resolving {outcome.path} with {outcome.method}...")
+                if outcome.success:
+                    if outcome.resolved_oid:
+                        print(f"Resolved entry: {outcome.resolved_oid}")
+                    elif outcome.index_updated:
+                        print("Removed the path from the index.")
+                    else:
+                        print("Already resolved; nothing to do.")
+                else:
+                    print(f"Error: {outcome.error}")
+
+            return 0 if outcome.success else 1
+
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
+        except ImportError as exc:
+            print(f"Error: Required module not available: {exc}")
+            return 1
+        except Exception as exc:
+            print(f"Error during resolution: {exc}")
+            return 1
