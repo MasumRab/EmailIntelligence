@@ -15,7 +15,8 @@ prefixes, so both are handled.
 """
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
+from fastapi.utils import is_body_allowed_for_status_code
 from pydantic import ValidationError
 
 from src.backend.python_backend.exceptions import BaseAppException as BackendBaseAppException
@@ -38,7 +39,17 @@ def register_exception_handlers(app: FastAPI) -> None:
         # (src/backend/python_backend/exceptions.py) is an HTTPException whose detail is a
         # structured APIError dict, and replacing it with a constant discarded message,
         # error_code and details for every route that raises one.
-        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+        #
+        # Keep the rest of the default too. ``HTTPException`` carries response headers —
+        # the auth guards answer 401 with ``WWW-Authenticate: Bearer`` — and some statuses
+        # (204, 304) forbid a body. Dropping either makes the response differ from what a
+        # bare FastAPI app sends for the same exception.
+        headers = getattr(exc, "headers", None)
+        if not is_body_allowed_for_status_code(exc.status_code):
+            return Response(status_code=exc.status_code, headers=headers)
+        return JSONResponse(
+            status_code=exc.status_code, content={"detail": exc.detail}, headers=headers
+        )
 
     @app.exception_handler(BackendBaseAppException)
     async def backend_app_exception_handler(request: Request, exc: BackendBaseAppException):
