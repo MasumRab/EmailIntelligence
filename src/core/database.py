@@ -15,7 +15,6 @@ from typing import Any, Dict, List, Optional
 # NOTE: These dependencies will be moved to the core framework as well.
 # For now, we are assuming they will be available in the new location.
 from .constants import DEFAULT_CATEGORY_COLOR, DEFAULT_CATEGORIES
-from .data.data_source import DataSource
 
 from .security import validate_path_safety
 
@@ -37,6 +36,11 @@ os.makedirs(BACKUP_DIR, exist_ok=True)
 
 # Schema version for migration tracking
 CURRENT_SCHEMA_VERSION = "1.0"
+
+# Imported after the data-directory constants above: .data pulls in
+# notmuch_data_source -> smart_filter_manager, which imports DATA_DIR from
+# this module. Importing .data first made that a circular import.
+from .data.data_source import DataSource  # noqa: E402
 
 # TODO(P1, 6h): Refactor global state management to use dependency injection
 # Pseudo code for dependency injection:

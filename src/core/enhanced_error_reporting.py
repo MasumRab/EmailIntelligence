@@ -207,6 +207,19 @@ class EnhancedErrorReporter:
 enhanced_error_reporter = EnhancedErrorReporter()
 
 
+def log_error(
+    error: Union[Exception, str],
+    severity: ErrorSeverity = ErrorSeverity.ERROR,
+    category: ErrorCategory = ErrorCategory.UNKNOWN,
+    context: Optional[ErrorContext] = None,
+    details: Optional[Dict[str, Any]] = None,
+) -> str:
+    """Log an error with structured information (module-level facade)."""
+    return enhanced_error_reporter.log_error(
+        error, severity, category, context, details
+    )
+
+
 def create_error_context(
     user_id: Optional[str] = None,
     session_id: Optional[str] = None,
