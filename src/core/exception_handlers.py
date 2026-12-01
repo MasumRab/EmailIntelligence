@@ -34,10 +34,11 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(HTTPException)
     async def http_exception_handler(request: Request, exc: HTTPException):
-        return JSONResponse(
-            status_code=exc.status_code,
-            content={"detail": "Request error", "message": "An error occurred"},
-        )
+        # Same shape as FastAPI's default, deliberately: AppException
+        # (src/backend/python_backend/exceptions.py) is an HTTPException whose detail is a
+        # structured APIError dict, and replacing it with a constant discarded message,
+        # error_code and details for every route that raises one.
+        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
 
     @app.exception_handler(BackendBaseAppException)
     async def backend_app_exception_handler(request: Request, exc: BackendBaseAppException):
