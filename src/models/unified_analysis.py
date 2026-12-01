@@ -1,6 +1,19 @@
 from datetime import datetime
 from typing import List, Dict, Any, Optional
 
+
+def _parse_datetime(value: Any, default: Optional[datetime] = None) -> datetime:
+    """Accept a datetime, an ISO-8601 string, or fall back to ``default``."""
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, str) and value:
+        try:
+            return datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            pass
+    return default if default is not None else datetime.now()
+
+
 class ActionNarrative:
     """
     A synthesized description of a single commit's intent and actions.
@@ -28,6 +41,19 @@ class ActionNarrative:
             "discrepancy_notes": self.discrepancy_notes,
         }
 
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "ActionNarrative":
+        return cls(
+            commit_hexsha=data.get("commit_hexsha", ""),
+            author_name=data.get("author_name", ""),
+            authored_date=data.get("authored_date", 0),
+            commit_message=data.get("commit_message", ""),
+            synthesized_narrative=data.get("synthesized_narrative", ""),
+            is_consistent=bool(data.get("is_consistent", True)),
+            discrepancy_notes=data.get("discrepancy_notes", ""),
+        )
+
+
 class IntentReport:
     """
     A collection of ActionNarrative objects for all commits in a branch,
@@ -45,6 +71,18 @@ class IntentReport:
             "generated_at": self.generated_at.isoformat(),
             "commit_narratives": [narrative.to_dict() for narrative in self.commit_narratives],
         }
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "IntentReport":
+        return cls(
+            branch_name=data.get("branch_name", ""),
+            generated_at=_parse_datetime(data.get("generated_at")),
+            commit_narratives=[
+                ActionNarrative.from_dict(item)
+                for item in data.get("commit_narratives", [])
+            ],
+        )
+
 
 class VerificationResult:
     """
@@ -68,3 +106,13 @@ class VerificationResult:
             "missing_changes": self.missing_changes,
             "unexpected_changes": self.unexpected_changes,
         }
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "VerificationResult":
+        return cls(
+            branch_name=data.get("branch_name", ""),
+            verified_at=_parse_datetime(data.get("verified_at")),
+            is_fully_consistent=bool(data.get("is_fully_consistent", False)),
+            missing_changes=list(data.get("missing_changes", [])),
+            unexpected_changes=list(data.get("unexpected_changes", [])),
+        )
