@@ -764,14 +764,20 @@ class DatabaseManager(DataSource):
         """Searches for emails matching a query."""
         return await self.search_emails_with_limit(query, limit=50)
 
-    async def search_emails_with_limit(self, search_term: str, limit: int = 50) -> List[Dict[str, Any]]:
-        """Search emails with limit parameter. Searches subject/sender in-memory, and content on-disk."""
+    async def search_emails_with_limit(
+        self, search_term: str, limit: int = 50, offset: int = 0
+    ) -> List[Dict[str, Any]]:
+        """
+        Search emails with pagination.
+        Searches subject/sender in-memory, and content on-disk, iterating over the
+        time-sorted emails and exiting early once the requested page is filled.
+        """
         if not search_term:
-            return await self.get_emails(limit=limit, offset=0)
+            return await self.get_emails(limit=limit, offset=offset)
 
         # Check query cache
         # Normalize search term to lower case for consistent caching
-        cache_key = f"search:{search_term.lower()}:{limit}"
+        cache_key = f"search:{search_term.lower()}:{limit}:{offset}"
         cached_result = self.caching_manager.get_query_result(cache_key)
         if cached_result is not None:
             logger.info(f"Query cache hit for term: '{search_term}'")
@@ -779,10 +785,13 @@ class DatabaseManager(DataSource):
 
         search_term_lower = search_term.lower()
         filtered_emails = []
+        match_count = 0
+        # Number of matches we must find before the requested page is complete.
+        target_count = offset + limit
 
-        # Optimization: Iterate over sorted emails and stop once we reach the limit.
-        # This avoids scanning the entire dataset and checking disk content for older emails
-        # when we already have enough recent matches.
+        # Optimization: Iterate over sorted emails and stop once the requested page
+        # is filled. This avoids scanning the entire dataset and checking disk content
+        # for older emails when we already have enough recent matches.
         source_emails = self._get_sorted_emails()
 
         logger.info(
@@ -790,48 +799,47 @@ class DatabaseManager(DataSource):
         )
 
         for email_light in source_emails:
-            if len(filtered_emails) >= limit:
-                break
-
             email_id = email_light[FIELD_ID]
 
             # Use search index if available for O(1) text access instead of repeated .lower()
             if email_id in self._search_index:
-                found_in_light = search_term_lower in self._search_index[email_id]
+                found = search_term_lower in self._search_index[email_id]
             else:
-                found_in_light = (
-                    search_term_lower in email_light.get(FIELD_SUBJECT, "").lower()
-                    or search_term_lower in email_light.get(FIELD_SENDER, "").lower()
-                    or search_term_lower in email_light.get(FIELD_SENDER_EMAIL, "").lower()
+                found = (
+                    search_term_lower in (email_light.get(FIELD_SUBJECT) or "").lower()
+                    or search_term_lower in (email_light.get(FIELD_SENDER) or "").lower()
+                    or search_term_lower in (email_light.get(FIELD_SENDER_EMAIL) or "").lower()
                 )
 
-            if found_in_light:
-                filtered_emails.append(email_light)
-                continue
-
-            # Check content cache first to avoid disk I/O
-            cached_content = self.caching_manager.get_email_content(email_id)
-            if cached_content:
-                content = cached_content.get(FIELD_CONTENT, "")
-                if isinstance(content, str) and search_term_lower in content.lower():
-                    filtered_emails.append(email_light)
-                continue
-
-            # Check content availability index first to avoid unnecessary os.path.exists calls
-            # This is a significant optimization when many emails don't have content loaded
-            if email_id in self._content_available_index:
-                content_path = self._get_email_content_path(email_id)
-                try:
-                    # Offload synchronous file I/O to a thread to prevent blocking the event loop
-                    heavy_data = await asyncio.to_thread(self._read_content_sync, content_path)
-                    content = heavy_data.get(FIELD_CONTENT, "")
+            if not found:
+                # Check content cache first to avoid disk I/O
+                cached_content = self.caching_manager.get_email_content(email_id)
+                if cached_content:
+                    content = cached_content.get(FIELD_CONTENT, "")
                     if isinstance(content, str) and search_term_lower in content.lower():
-                        filtered_emails.append(email_light)
-                except FileNotFoundError:
-                    # Index out of sync, remove it
-                    self._content_available_index.discard(email_id)
-                except (IOError, json.JSONDecodeError) as e:
-                    logger.error(f"Could not search content for email {email_id}: {e}")
+                        found = True
+                elif email_id in self._content_available_index:
+                    # Check content availability index first to avoid unnecessary
+                    # os.path.exists calls when many emails have no content loaded
+                    content_path = self._get_email_content_path(email_id)
+                    try:
+                        # Offload synchronous file I/O to a thread to prevent blocking the event loop
+                        heavy_data = await asyncio.to_thread(self._read_content_sync, content_path)
+                        content = heavy_data.get(FIELD_CONTENT, "")
+                        if isinstance(content, str) and search_term_lower in content.lower():
+                            found = True
+                    except FileNotFoundError:
+                        # Index out of sync, remove it
+                        self._content_available_index.discard(email_id)
+                    except (IOError, json.JSONDecodeError) as e:
+                        logger.error(f"Could not search content for email {email_id}: {e}")
+
+            if found:
+                match_count += 1
+                if match_count > offset:
+                    filtered_emails.append(email_light)
+                if match_count >= target_count:
+                    break
 
         # Results are already sorted because we iterated source_emails (which is sorted)
         results = [self._add_category_details(email) for email in filtered_emails]
