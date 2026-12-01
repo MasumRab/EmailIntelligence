@@ -86,3 +86,11 @@ class EmailNotFoundException(BaseAppException):
         else:
             detail = "Email not found"
         super().__init__(status_code=404, detail=detail)
+
+
+class GitOperationError(EmailIntelligenceError):
+    """Raised when a git operation fails."""
+
+
+class ConflictDetectionError(EmailIntelligenceError):
+    """Raised when conflict detection fails."""
