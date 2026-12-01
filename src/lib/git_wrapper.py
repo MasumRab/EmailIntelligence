@@ -82,14 +82,17 @@ class GitWrapper:
         else:
             return commit.parents[0].diff(commit, create_patch=create_patch)
 
-    def get_range_diff(self, base, head):
+    def get_range_diff(self, base, head, paths=None):
         """
         Get the unified diff between two revisions.
 
         :param base: Base revision (commit, branch or SHA).
         :param head: Head revision (commit, branch or SHA).
+        :param paths: Optional iterable of paths to restrict the diff to.
         :return: The diff as a string.
         """
+        if paths:
+            return self.repo.git.diff(base, head, "--", *paths)
         return self.repo.git.diff(base, head)
 
     def get_merge_base(self, rev_a, rev_b):
