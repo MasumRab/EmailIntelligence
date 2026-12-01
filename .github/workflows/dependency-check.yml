@@ -17,10 +17,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v8
+        uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v8
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
           cache: 'pip'
@@ -40,21 +40,32 @@ jobs:
   npm-audit:
     name: Node.js Dependency Audit
     runs-on: ubuntu-latest
-    if: |
-      hashFiles('client/package.json') != '' ||
-      hashFiles('package.json') != ''
     steps:
       - name: Checkout code
-        uses: actions/checkout@v8
+        uses: actions/checkout@v7
+
+      # hashFiles() is only available after checkout, so it cannot be used in a
+      # job-level `if:` (that made this whole workflow fail to parse). Detect the
+      # manifests once, in a step, and gate the rest of the job on its output.
+      - name: Detect Node.js manifests
+        id: manifests
+        run: |
+          if [ -f client/package.json ] || [ -f package.json ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Setup Node.js
-        uses: actions/setup-node@v8
+        if: steps.manifests.outputs.present == 'true'
+        uses: actions/setup-node@v7
         with:
           node-version: '20'
           cache: 'npm'
 
-      - name: Install dependencies
-        run: npm ci --legacy-peer-deps
-
+      # `npm audit` reads package-lock.json; installing first only adds a failure
+      # mode (the root lock is validated more strictly by the npm shipped with
+      # node 20, which rejects the overrides-resolved tree).
       - name: Run npm audit
+        if: steps.manifests.outputs.present == 'true'
         run: npm audit --audit-level=high || true
