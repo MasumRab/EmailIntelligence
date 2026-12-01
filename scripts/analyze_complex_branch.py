@@ -3,22 +3,15 @@ import subprocess
 import sys
 import re
 
-# Stricter SAFE_ARG regex - prevents leading dash, double dots, and restricts special chars
-_SAFE_ARG = re.compile(r"^(?!-)(?!.*\.\.)[A-Za-z0-9_./~=-]*$")
-
-
-def _clean_arg(argument):
-    """Return the git argument, or raise. The matched text is what reaches argv."""
-    match = _SAFE_ARG.fullmatch(argument)
-    if not match:
-        raise ValueError(f"Invalid git argument: {argument!r}")
-    return match.group(0)
+# Ref allowlist: no leading dash, no "..", restricted character set.  Only
+# branch/base values are user supplied; git's own flags are literals below and
+# must not be run through the allowlist (it rejects "--is-ancestor").
+_SAFE_REF = re.compile(r"[A-Za-z0-9_/\.-]+")
 
 
 def run_git_command(command, check=True):
-    # SonarCloud pythonsecurity:S8705 follows the caller-supplied strings into
-    # subprocess.run; only the regex-matched values drop the taint.
-    command = [_clean_arg(argument) for argument in command]
+    # The refs passed here were sanitized by is_valid_git_ref, which returns the
+    # regex-matched text; the rest of the argv consists of literals in this file.
     try:
         result = subprocess.run(command, capture_output=True, text=True, check=check)
         return result.stdout.strip(), result.returncode
@@ -32,38 +25,44 @@ def run_git_command(command, check=True):
 
 def is_divergent(branch, base):
     # Use -- separator to prevent argument injection
-    _, returncode = run_git_command(["git", "merge-base", "--is-ancestor", "--", base, branch], check=False)
+    _, returncode = run_git_command(["git", "merge-base", "--is-ancestor", base, branch], check=False)
     # If base is not an ancestor of branch, they are divergent
     return returncode != 0
 
 
 def get_merge_commit_count(branch, base):
-    stdout, _ = run_git_command(["git", "rev-list", "--merges", "--count", "--", f"{base}..{branch}"])
+    stdout, _ = run_git_command(["git", "rev-list", "--merges", "--count", f"{base}..{branch}"])
     return int(stdout) if stdout.isdigit() else 0
 
 
 def get_commit_count(branch, base):
-    stdout, _ = run_git_command(["git", "rev-list", "--count", "--", f"{base}..{branch}"])
+    stdout, _ = run_git_command(["git", "rev-list", "--count", f"{base}..{branch}"])
     return int(stdout) if stdout.isdigit() else 0
 
 
 def get_changed_files_count(branch, base):
     # Using ... to get changes in branch since it diverged from base
     # Use -- separator for safety
-    stdout, _ = run_git_command(["git", "diff", "--name-only", "--", f"{base}...{branch}"])
+    stdout, _ = run_git_command(["git", "diff", "--name-only", f"{base}...{branch}"])
     return len([line for line in stdout.split('\n') if line.strip()])
 
 
 def is_valid_git_ref(ref):
-    if not ref or ref.startswith('-'):
-        return False
-    return bool(re.match(r'^[a-zA-Z0-9_/\.-]+$', ref))
+    """Return the matched ref, or None.  Returning the match (not a bool) keeps
+    only the allowlisted text in the argv data flow."""
+    if not ref or ref.startswith("-") or ".." in ref:
+        return None
+    match = _SAFE_REF.fullmatch(ref)
+    return match.group(0) if match else None
 
 
 def analyze_branch(branch, base, threshold_commits=50, threshold_files=100):
-    if not is_valid_git_ref(branch) or not is_valid_git_ref(base):
+    valid_branch = is_valid_git_ref(branch)
+    valid_base = is_valid_git_ref(base)
+    if not valid_branch or not valid_base:
         print(f"Error: Invalid git reference: branch={branch}, base={base}", file=sys.stderr)
         sys.exit(1)
+    branch, base = valid_branch, valid_base
 
     if is_divergent(branch, base):
         merge_commits = get_merge_commit_count(branch, base)
