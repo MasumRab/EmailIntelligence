@@ -793,8 +793,34 @@ class DatabaseManager(DataSource):
         """Searches for emails matching a query."""
         return await self.search_emails_with_limit(query, limit=50)
 
+    def _search_content_batch(
+        self, emails: List[Dict[str, Any]], search_term_lower: str
+    ) -> List[Dict[str, Any]]:
+        """Search the on-disk content of a batch of emails synchronously.
+
+        Intended to run in a worker thread (via ``asyncio.to_thread``) so that a
+        large candidate set is scanned with parallel, chunked disk I/O instead
+        of one event-loop round-trip per email.
+        """
+        results = []
+        for email_light in emails:
+            email_id = email_light.get(FIELD_ID)
+            content_path = self._get_email_content_path(email_id)
+            try:
+                heavy_data = self._read_content_sync(content_path)
+                content = heavy_data.get(FIELD_CONTENT, "")
+                if isinstance(content, str) and search_term_lower in content.lower():
+                    results.append(email_light)
+            except FileNotFoundError:
+                # Index out of sync, remove it
+                self._content_available_index.discard(email_id)
+            except (IOError, json.JSONDecodeError) as e:
+                # Log but continue processing the rest of the batch
+                logger.error(f"Could not search content for email {email_id}: {e}")
+        return results
+
     async def search_emails_with_limit(self, search_term: str, limit: int = 50) -> List[Dict[str, Any]]:
-        """Search emails with limit parameter. Searches subject/sender in-memory, and content on-disk."""
+        """Search emails with limit parameter. Searches subject/sender in-memory, and content on-disk asynchronously."""
         if not search_term:
             return await self.get_emails(limit=limit, offset=0)
 
@@ -817,6 +843,8 @@ class DatabaseManager(DataSource):
         logger.info(
             f"Starting email search for term: '{search_term_lower}'"
         )
+
+        candidates_for_content_search: List[Dict[str, Any]] = []
 
         for email_light in source_emails:
             if len(filtered_emails) >= limit:
@@ -849,21 +877,46 @@ class DatabaseManager(DataSource):
             # Check content availability index first to avoid unnecessary os.path.exists calls
             # This is a significant optimization when many emails don't have content loaded
             if email_id in self._content_available_index:
-                content_path = self._get_email_content_path(email_id)
-                try:
-                    # Offload synchronous file I/O to a thread to prevent blocking the event loop
-                    heavy_data = await asyncio.to_thread(self._read_content_sync, content_path)
-                    content = heavy_data.get(FIELD_CONTENT, "")
-                    if isinstance(content, str) and search_term_lower in content.lower():
-                        filtered_emails.append(email_light)
-                except FileNotFoundError:
-                    # Index out of sync, remove it
-                    self._content_available_index.discard(email_id)
-                except (IOError, json.JSONDecodeError) as e:
-                    logger.error(f"Could not search content for email {email_id}: {e}")
+                candidates_for_content_search.append(email_light)
 
-        # Results are already sorted because we iterated source_emails (which is sorted)
-        results = [self._add_category_details(email) for email in filtered_emails]
+        # Batched content search: reading candidates one at a time costs a
+        # sequential disk round-trip per email, so scan content in parallel chunks.
+        if len(candidates_for_content_search) == 1:
+            # A single candidate does not benefit from chunking; keep the direct
+            # offload so the event loop is not blocked.
+            email_light = candidates_for_content_search[0]
+            email_id = email_light[FIELD_ID]
+            content_path = self._get_email_content_path(email_id)
+            try:
+                heavy_data = await asyncio.to_thread(self._read_content_sync, content_path)
+                content = heavy_data.get(FIELD_CONTENT, "")
+                if isinstance(content, str) and search_term_lower in content.lower():
+                    filtered_emails.append(email_light)
+            except FileNotFoundError:
+                # Index out of sync, remove it
+                self._content_available_index.discard(email_id)
+            except (IOError, json.JSONDecodeError) as e:
+                logger.error(f"Could not search content for email {email_id}: {e}")
+        elif candidates_for_content_search:
+            # Chunk size balances thread-switch overhead against parallelism:
+            # larger chunks reduce overhead, smaller chunks expose more concurrency.
+            chunk_size = 500
+            chunks = [
+                candidates_for_content_search[i : i + chunk_size]
+                for i in range(0, len(candidates_for_content_search), chunk_size)
+            ]
+
+            tasks = [
+                asyncio.to_thread(self._search_content_batch, chunk, search_term_lower)
+                for chunk in chunks
+            ]
+
+            for batch in await asyncio.gather(*tasks):
+                filtered_emails.extend(batch)
+
+        # Content matches are appended after the in-memory scan, so re-sort by
+        # time and apply the limit to keep newest-first ordering.
+        results = await self._sort_and_paginate_emails(filtered_emails, limit=limit)
 
         # Cache the results
         self.caching_manager.put_query_result(cache_key, results)
