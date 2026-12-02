@@ -595,6 +595,35 @@ class DatabaseManager(DataSource):
         await self._save_data(DATA_TYPE_CATEGORIES)
         return category_record
 
+    async def get_user_by_username(self, username: str) -> Optional[Dict[str, Any]]:
+        """Return the user record with this username, or None.
+
+        ``src/core/auth.py:create_user`` calls this to decide whether a registration is
+        a duplicate. It did not exist, so that call raised AttributeError, the caller's
+        ``except Exception: return False`` swallowed it, and every registration failed
+        silently.
+        """
+        await self._ensure_initialized()
+        for user in self.users_data:
+            if user.get("username") == username:
+                return user
+        return None
+
+    async def create_user(self, user_data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Create a user record; return the existing one if the username is taken."""
+        await self._ensure_initialized()
+        existing_user = await self.get_user_by_username(user_data.get("username", ""))
+        if existing_user:
+            logger.warning(
+                f"User '{user_data.get('username')}' already exists. Returning existing."
+            )
+            return existing_user
+
+        user_record = {FIELD_ID: self._generate_id(self.users_data), **user_data}
+        self.users_data.append(user_record)
+        await self._save_data(DATA_TYPE_USERS)
+        return user_record
+
     async def _update_category_count(
         self, category_id: int, increment: bool = False, decrement: bool = False
     ) -> None:

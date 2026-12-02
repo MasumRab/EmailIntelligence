@@ -28,23 +28,49 @@ class ResolveCommand(Command):
         return "Resolve a specific conflict using a strategy"
 
     def add_arguments(self, parser: Any) -> None:
-        """Add command-specific arguments."""
+        """
+        Add command-specific arguments.
+
+        Args:
+            parser: ArgumentParser subparser for this command
+        """
         parser.add_argument("conflict_id", help="ID of the conflict to resolve")
         parser.add_argument("strategy_id", help="ID of the strategy to use")
 
     def get_dependencies(self) -> Dict[str, Any]:
-        """Get required dependencies."""
+        """
+        Get required dependencies for this command.
+
+        Returns:
+            Dict mapping dependency names to types
+        """
         return {
             "resolver": "AutoResolver",
-            "strategy_manager": "StrategyManager"
+            "validator": "Validator",
         }
 
     def set_dependencies(self, dependencies: Dict[str, Any]) -> None:
-        """Set command dependencies."""
+        """
+        Set command dependencies.
+
+        Args:
+            dependencies: Dict of dependency instances
+        """
         self._resolver = dependencies.get("resolver")
-        self._strategy_manager = dependencies.get("strategy_manager")
+        self._validator = dependencies.get("validator")
 
     async def execute(self, args: Namespace) -> int:
-        """Execute the resolve command."""
-        print(f"Resolving conflict {args.conflict_id} using strategy {args.strategy_id}...")
-        return 0
+        """
+        Execute the resolve command.
+
+        The conflict-resolution engine this command was written against
+        (``src.core.resolution.engine``) does not exist in this tree; the real
+        resolver is ``src/resolution/auto_resolver.py`` with a different,
+        asynchronous API. Until the command is rewired, report that honestly
+        instead of failing with a misleading "dependencies not available".
+        """
+        print(
+            "Error: Conflict resolution is not implemented. "
+            "Use `git-conflicts` to find conflicts and resolve them with git."
+        )
+        return 1
