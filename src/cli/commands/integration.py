@@ -133,6 +133,7 @@ def create_registry(factory: Optional[CommandFactory] = None) -> CommandRegistry
     from .validate_command import ValidateCommand
     from .analyze_history_command import AnalyzeHistoryCommand
     from .plan_rebase_command import PlanRebaseCommand
+    from .sonar_issues_command import SonarIssuesCommand
     from .identify_command import IdentifyCommand
     from .automation.mcp_sync import MCPSyncCommand
     from .automation.monitor import MonitorCommand
@@ -179,6 +180,7 @@ def create_registry(factory: Optional[CommandFactory] = None) -> CommandRegistry
     registry.register_command(AnalyzeHistoryCommand, "agent-5")
     registry.register_command(PlanRebaseCommand, "agent-5")
     registry.register_command(IdentifyCommand, "agent-5")
+    registry.register_command(SonarIssuesCommand, "agent-1")
 
     # Extracted commands
     registry.register_command(MCPSyncCommand, agent="automation")
