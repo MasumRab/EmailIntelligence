@@ -102,6 +102,7 @@ def client_with_real_workflows(mock_db_manager, mock_ai_engine, mock_filter_mana
     This is for testing the workflow and plugin discovery process.
     """
     from backend.python_backend.database import get_db
+    from backend.python_backend import dependencies as deps
     from backend.python_backend.dependencies import (
         get_ai_engine,
         get_filter_manager,
@@ -137,6 +138,8 @@ def client_with_real_workflows(mock_db_manager, mock_ai_engine, mock_filter_mana
 
     # Clean up
     app.dependency_overrides.clear()
-    # Reset the global instance so other tests are not affected
-    global _workflow_engine_instance
-    _workflow_engine_instance = None
+    # Reset the global instance so other tests are not affected. This must go through
+    # reset_workflow_engine(): a bare `global _workflow_engine_instance` here would
+    # rebind a name in THIS module, which never defined it, and leave the one in
+    # backend.python_backend.dependencies pointing at the real engine.
+    deps.reset_workflow_engine()

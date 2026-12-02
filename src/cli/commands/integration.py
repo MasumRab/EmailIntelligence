@@ -147,6 +147,7 @@ def create_registry(factory: Optional[CommandFactory] = None) -> CommandRegistry
     from .analysis.code_audit import AnalyzeCodeCommand
     from .analysis.compare import CompareCommand
     from .analysis.validate import ValidateCommand as CodeValidateCommand
+    from .analysis.import_audit import ImportAuditCommand
     from .git.analyze import AnalyzeCommand as GitAnalyzeCommand
     from .git.align import GitAlignCommand
     from .git.auto_resolve import GitAutoResolveCommand
@@ -196,6 +197,7 @@ def create_registry(factory: Optional[CommandFactory] = None) -> CommandRegistry
     registry.register_command(AnalyzeCodeCommand, agent="analysis")
     registry.register_command(CompareCommand, agent="analysis")
     registry.register_command(CodeValidateCommand, agent="analysis")
+    registry.register_command(ImportAuditCommand, agent="analysis")
     registry.register_command(GitAnalyzeCommand, agent="git")
     registry.register_command(GitAlignCommand, agent="git")
     registry.register_command(GitAutoResolveCommand, agent="git")

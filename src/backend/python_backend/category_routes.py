@@ -2,7 +2,7 @@ import json
 import logging
 from typing import List
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from src.core.auth import get_current_active_user
 
@@ -33,6 +33,8 @@ async def get_categories(
     try:
         categories = await db.get_all_categories()
         return [CategoryResponse(**cat) for cat in categories]
+    except HTTPException:
+        raise
     except Exception as db_err:
         log_data = create_log_data(
             message="Database operation failed while fetching categories",
@@ -42,7 +44,7 @@ async def get_categories(
             pgcode=None,
         )
         logger.error(json.dumps(log_data))
-        raise DatabaseError(detail="Failed to create category.") from db_err
+        raise DatabaseError(message="Failed to fetch categories.") from db_err
 
 
 @router.post("/api/categories", response_model=CategoryResponse)
@@ -69,8 +71,15 @@ async def create_category(
         HTTPException: If there is a database error or any other failure.
     """
     try:
-        new_category = await category_service.create_category(category)
-        return CategoryResponse(**new_category)
+        # CategoryService.create_category takes a mapping and returns a BaseResponse
+        # wrapping the created record; passing the pydantic model through and splatting
+        # the wrapper into CategoryResponse both raise TypeError on every request.
+        result = await category_service.create_category(category.model_dump())
+        if not result.success:
+            raise DatabaseError(message=result.error or result.message)
+        return CategoryResponse(**result.data)
+    except HTTPException:
+        raise
     except Exception as db_err:
         log_data = create_log_data(
             message="Database operation failed while creating category",
@@ -80,4 +89,4 @@ async def create_category(
             pgcode=None,
         )
         logger.error(json.dumps(log_data))
-        raise DatabaseError(detail="Failed to create category.") from db_err
+        raise DatabaseError(message="Failed to create category.") from db_err
