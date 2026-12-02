@@ -56,7 +56,7 @@ class DetectRebasedCommand(Command):
             from src.lib.git_wrapper import GitWrapper
             from src.services.rebase_detector import RebaseDetector
 
-            git_wrapper = self._git_wrapper or GitWrapper()
+            git_wrapper = self._git_wrapper or GitWrapper(".")
             detector = RebaseDetector(git_wrapper)
 
             rebased_branches = detector.identify_rebased_branches()
