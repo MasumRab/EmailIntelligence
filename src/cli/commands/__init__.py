@@ -24,6 +24,7 @@ from .infra.deploy import DeployCommand
 from .infra.backup import BackupCommand
 from .infra.install_tools import InstallToolsCommand
 from .infra.verify import VerifyCommand
+from .sonar_issues_command import SonarIssuesCommand
 
 __all__ = [
     # Core architecture
@@ -45,4 +46,5 @@ __all__ = [
     "BackupCommand",
     "InstallToolsCommand",
     "VerifyCommand",
+    "SonarIssuesCommand",
 ]
