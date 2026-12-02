@@ -22,7 +22,9 @@ def get_changed_files(base: str, head: str) -> Set[str]:
         
     try:
         result = subprocess.run(
-            ["git", "diff", "--name-only", "--", f"{safe_base}..{safe_head}"],
+            # No "--" here: after it git treats the revision range as a pathspec,
+            # matches no file, and exits 0 with empty output.
+            ["git", "diff", "--name-only", f"{safe_base}..{safe_head}"],
             capture_output=True,
             text=True,
             check=True
