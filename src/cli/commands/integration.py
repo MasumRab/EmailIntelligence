@@ -148,6 +148,7 @@ def create_registry(factory: Optional[CommandFactory] = None) -> CommandRegistry
     from .analysis.compare import CompareCommand
     from .analysis.validate import ValidateCommand as CodeValidateCommand
     from .analysis.import_audit import ImportAuditCommand
+    from .sonar_issues_command import SonarIssuesCommand
     from .git.analyze import AnalyzeCommand as GitAnalyzeCommand
     from .git.align import GitAlignCommand
     from .git.auto_resolve import GitAutoResolveCommand
@@ -168,7 +169,6 @@ def create_registry(factory: Optional[CommandFactory] = None) -> CommandRegistry
     from .task.cluster_branches import ClusterBranchesCommand
     from .task.list_tasks import ListTasksCommand
     from .task.taskmaster import TaskmasterCommand
-    from .sonar_issues_command import SonarIssuesCommand
 
     cmd_factory = factory or create_command_factory()
     registry = CommandRegistry(cmd_factory)
@@ -198,6 +198,7 @@ def create_registry(factory: Optional[CommandFactory] = None) -> CommandRegistry
     registry.register_command(CompareCommand, agent="analysis")
     registry.register_command(CodeValidateCommand, agent="analysis")
     registry.register_command(ImportAuditCommand, agent="analysis")
+    registry.register_command(SonarIssuesCommand, agent="analysis")
     registry.register_command(GitAnalyzeCommand, agent="git")
     registry.register_command(GitAlignCommand, agent="git")
     registry.register_command(GitAutoResolveCommand, agent="git")
@@ -214,7 +215,6 @@ def create_registry(factory: Optional[CommandFactory] = None) -> CommandRegistry
     registry.register_command(GitResolveCommand, agent="git")
     registry.register_command(TopologyMapperCommand, agent="git")
     registry.register_command(VerifyMergeCommand, agent="git")
-    registry.register_command(SonarIssuesCommand, "agent-1")
     registry.register_command(AnalyzeTasksCommand, agent="task")
     registry.register_command(ClusterBranchesCommand, agent="task")
     registry.register_command(ListTasksCommand, agent="task")

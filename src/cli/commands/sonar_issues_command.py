@@ -4,11 +4,12 @@ Sonar Issues Command Module
 Provides a CLI command to interact with SonarQube / SonarCloud issues.
 """
 
-from argparse import Namespace
-from typing import Any, Dict
 import json
+from argparse import Namespace
+from typing import Any
 
 from .interface import Command
+
 
 class SonarIssuesCommand(Command):
     """
@@ -34,31 +35,29 @@ class SonarIssuesCommand(Command):
             "--limit",
             type=int,
             default=50,
-            help="Maximum number of issues to retrieve (default: 50)"
+            help="Maximum number of issues to retrieve (default: 50)",
         )
         parser.add_argument(
             "--severities",
             type=str,
-            help="Comma-separated list of severities (e.g. BLOCKER,CRITICAL,MAJOR,MINOR,INFO)"
+            help="Comma-separated list of severities (e.g. BLOCKER,CRITICAL,MAJOR,MINOR,INFO)",
         )
         parser.add_argument(
             "--types",
             type=str,
-            help="Comma-separated list of types (e.g. BUG,VULNERABILITY,CODE_SMELL)"
+            help="Comma-separated list of types (e.g. BUG,VULNERABILITY,CODE_SMELL)",
         )
         parser.add_argument(
-            "--issue",
-            type=str,
-            help="Specific issue key to retrieve details for"
+            "--issue", type=str, help="Specific issue key to retrieve details for"
         )
         parser.add_argument(
             "--format",
             choices=["text", "json"],
             default="text",
-            help="Output format (default: text)"
+            help="Output format (default: text)",
         )
 
-    def get_dependencies(self) -> Dict[str, Any]:
+    def get_dependencies(self) -> dict[str, Any]:
         """
         Get required dependencies for this command.
         Loads the SonarQubeClient dynamically to prevent import errors if requirements aren't met.
@@ -66,6 +65,7 @@ class SonarIssuesCommand(Command):
         dependencies = {}
         try:
             from src.core.integrations.sonarqube_api import SonarQubeClient
+
             dependencies["sonar_client"] = SonarQubeClient()
         except ImportError as e:
             dependencies["sonar_client_error"] = str(e)
@@ -73,7 +73,7 @@ class SonarIssuesCommand(Command):
 
         return dependencies
 
-    def set_dependencies(self, dependencies: Dict[str, Any]) -> None:
+    def set_dependencies(self, dependencies: dict[str, Any]) -> None:
         self._sonar_client = dependencies.get("sonar_client")
         self._init_error = dependencies.get("sonar_client_error")
 
@@ -100,9 +100,7 @@ class SonarIssuesCommand(Command):
             else:
                 # Fetch list of issues
                 issues = self._sonar_client.get_issues(
-                    severities=args.severities,
-                    types=args.types,
-                    limit=args.limit
+                    severities=args.severities, types=args.types, limit=args.limit
                 )
 
                 if not issues:
@@ -113,7 +111,7 @@ class SonarIssuesCommand(Command):
 
             return 0
 
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001  # NOSONAR - CLI boundary: any client error is a nonzero exit
             print(f"Error communicating with SonarQube API: {e}")
             return 1
 
@@ -130,11 +128,13 @@ class SonarIssuesCommand(Command):
             print(f"Message: {issue.get('message')}")
             print(f"Type: {issue.get('type')}")
             print(f"Severity: {issue.get('severity')}")
-            print(f"Status: {issue.get('status')} / {issue.get('resolution', 'UNRESOLVED')}")
+            print(
+                f"Status: {issue.get('status')} / {issue.get('resolution', 'UNRESOLVED')}"
+            )
             print(f"Component: {issue.get('component')}")
-            if issue.get('line'):
+            if issue.get("line"):
                 print(f"Line: {issue.get('line')}")
-            if issue.get('author'):
+            if issue.get("author"):
                 print(f"Author: {issue.get('author')}")
         else:
             print(f"\nFound {len(issues)} issues:")
@@ -142,16 +142,16 @@ class SonarIssuesCommand(Command):
             print(f"{'KEY':<20} | {'SEVERITY':<10} | {'TYPE':<15} | {'FILE'}")
             print("-" * 80)
             for issue in issues:
-                key = issue.get('key', '')
-                sev = issue.get('severity', '')
-                type_ = issue.get('type', '')
+                key = issue.get("key", "")
+                sev = issue.get("severity", "")
+                type_ = issue.get("type", "")
 
                 # Extract filename from component (format: project_key:path/to/file)
-                comp = issue.get('component', '')
-                file_path = comp.split(':')[-1] if ':' in comp else comp
+                comp = issue.get("component", "")
+                file_path = comp.split(":")[-1] if ":" in comp else comp
 
                 # Add line number if available
-                if issue.get('line'):
+                if issue.get("line"):
                     file_path = f"{file_path}:{issue['line']}"
 
                 print(f"{key:<20} | {sev:<10} | {type_:<15} | {file_path}")
