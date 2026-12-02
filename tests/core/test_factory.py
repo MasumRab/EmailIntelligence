@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from src.core.ai_engine import ModernAIEngine
 from src.core.data_source import DataSource
 from src.core.factory import get_ai_engine, get_data_source
 from src.core.notmuch_data_source import NotmuchDataSource
@@ -28,15 +29,16 @@ class TestDataSourceFactory:
         # Mock environment to use default
         monkeypatch.setenv("DATA_SOURCE_TYPE", "default")
 
-        # Mock DatabaseManager
+        # get_data_source imports create_database_manager lazily from src.core.database,
+        # so that module is the seam; src.core.factory never holds a DatabaseManager name.
         mock_db_manager = AsyncMock()
-        mock_db_manager._ensure_initialized = AsyncMock()
+        factory = AsyncMock(return_value=mock_db_manager)
 
-        with patch("src.core.factory.DatabaseManager", return_value=mock_db_manager):
+        with patch("src.core.database.create_database_manager", new=factory):
             data_source = await get_data_source()
 
-            assert data_source is mock_db_manager
-            mock_db_manager._ensure_initialized.assert_called_once()
+        assert data_source is mock_db_manager
+        assert factory.await_count == 1
 
     @pytest.mark.asyncio
     async def test_get_data_source_notmuch_type(self, monkeypatch):
@@ -66,12 +68,13 @@ class TestDataSourceFactory:
 
         # Mock DatabaseManager
         mock_db_manager = AsyncMock()
-        mock_db_manager._ensure_initialized = AsyncMock()
 
-        with patch("src.core.factory.DatabaseManager", return_value=mock_db_manager):
+        with patch(
+            "src.core.database.create_database_manager", new=AsyncMock(return_value=mock_db_manager)
+        ):
             data_source = await get_data_source()
 
-            assert data_source is mock_db_manager
+        assert data_source is mock_db_manager
 
     @pytest.mark.asyncio
     async def test_get_data_source_singleton_behavior(self):
@@ -130,11 +133,13 @@ class TestDataSourceFactory:
 
             if expected_type == "DatabaseManager":
                 mock_db_manager = AsyncMock()
-                mock_db_manager._ensure_initialized = AsyncMock()
 
-                with patch("src.core.factory.DatabaseManager", return_value=mock_db_manager):
+                with patch(
+                    "src.core.database.create_database_manager",
+                    new=AsyncMock(return_value=mock_db_manager),
+                ):
                     data_source = await get_data_source()
-                    assert data_source is mock_db_manager
+                assert data_source is mock_db_manager
             else:
                 data_source = await get_data_source()
                 assert isinstance(data_source, NotmuchDataSource)
@@ -148,18 +153,24 @@ class TestAIEngineFactory:
         # Check that the function exists
         assert callable(get_ai_engine)
 
-    def test_get_ai_engine_returns_object(self):
-        """Test that get_ai_engine returns an object with expected interface."""
-        ai_engine = get_ai_engine()
+    @pytest.mark.asyncio
+    async def test_get_ai_engine_returns_object(self):
+        """get_ai_engine is an async context manager yielding an initialized engine.
 
-        # Should have basic AI methods
-        expected_methods = ["analyze_sentiment", "classify_topic", "recognize_intent"]
+        It yields a ModernAIEngine. Its public surface is analyze_email and
+        health_check; sentiment, topic and intent are reached through the private
+        _analyze_sentiment / _analyze_topics / _analyze_intent helpers, so asking for
+        analyze_sentiment on the engine itself cannot succeed.
+        """
+        async with get_ai_engine() as ai_engine:
+            assert isinstance(ai_engine, ModernAIEngine)
 
-        for method_name in expected_methods:
-            assert hasattr(ai_engine, method_name), f"AI engine missing method: {method_name}"
-            assert callable(
-                getattr(ai_engine, method_name)
-            ), f"AI engine method not callable: {method_name}"
+            for method_name in ["analyze_email", "health_check"]:
+                assert callable(getattr(ai_engine, method_name))
+
+            health = await ai_engine.health_check()
+            assert health["status"] == "healthy"
+            assert health["initialized"] is True
 
 
 class TestFactoryErrorHandling:
@@ -173,33 +184,35 @@ class TestFactoryErrorHandling:
 
         src.core.factory._data_source_instance = None
 
-        # Mock DatabaseManager that fails initialization
-        mock_db_manager = AsyncMock()
-        mock_db_manager._ensure_initialized = AsyncMock(side_effect=Exception("DB init failed"))
-
-        with patch("src.core.factory.DatabaseManager", return_value=mock_db_manager):
+        # The database layer is created through create_database_manager; a failure there
+        # must propagate rather than leave the caller with a half-built data source.
+        with patch(
+            "src.core.database.create_database_manager",
+            new=AsyncMock(side_effect=Exception("DB init failed")),
+        ):
             with pytest.raises(Exception, match="DB init failed"):
                 await get_data_source()
 
     @pytest.mark.asyncio
     async def test_get_data_source_handles_import_errors(self):
-        """Test that factory handles import errors gracefully."""
+        """An ImportError from the database layer propagates; it is not swallowed."""
         # Reset the global instance
         import src.core.factory
 
         src.core.factory._data_source_instance = None
 
-        # Mock an import error for DatabaseManager
-        with patch("src.core.factory.DatabaseManager", side_effect=ImportError("Module not found")):
-            # Should still work for notmuch
+        with patch(
+            "src.core.database.create_database_manager",
+            new=AsyncMock(side_effect=ImportError("Module not found")),
+        ):
             import os
 
             original_env = os.environ.get("DATA_SOURCE_TYPE")
             os.environ["DATA_SOURCE_TYPE"] = "notmuch"
 
             try:
-                data_source = await get_data_source()
-                assert isinstance(data_source, NotmuchDataSource)
+                with pytest.raises(ImportError, match="Module not found"):
+                    await get_data_source()
             finally:
                 # Restore environment
                 if original_env is not None:
@@ -312,13 +325,15 @@ class TestFactoryConfiguration:
                     data_source = await get_data_source()
                     assert isinstance(data_source, expected_type)
                 else:
-                    # For default, we need to mock DatabaseManager
+                    # For default, we need to mock the database factory
                     mock_db = AsyncMock()
-                    mock_db._ensure_initialized = AsyncMock()
 
-                    with patch("src.core.factory.DatabaseManager", return_value=mock_db):
+                    with patch(
+                        "src.core.database.create_database_manager",
+                        new=AsyncMock(return_value=mock_db),
+                    ):
                         data_source = await get_data_source()
-                        assert data_source is mock_db
+                    assert data_source is mock_db
 
             finally:
                 # Restore environment
