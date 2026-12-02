@@ -17,6 +17,9 @@ from pydantic import ValidationError
 from .core.module_manager import ModuleManager
 from .core.audit_logger import audit_logger, AuditEventType, AuditSeverity
 from .core.performance_monitor import performance_monitor
+# Error handlers live outside this module so the test app can install the same ones
+# without importing gradio.
+from .core.exception_handlers import register_exception_handlers
 
 configparser.SafeConfigParser = configparser.ConfigParser
 
@@ -606,28 +609,7 @@ def create_app():
             response.headers["Pragma"] = "no-cache"
         return response
 
-        # Add exception handlers for secure error responses
-    @app.exception_handler(ValidationError)
-    async def validation_exception_handler(request: Request, exc: ValidationError):
-        return JSONResponse(
-            status_code=422,
-            content={"detail": "Validation error", "message": "Invalid input data"},
-        )
-
-    @app.exception_handler(HTTPException)
-    async def http_exception_handler(request: Request, exc: HTTPException):
-        return JSONResponse(
-            status_code=exc.status_code,
-            content={"detail": "Request error", "message": "An error occurred"},
-        )
-
-    @app.exception_handler(Exception)
-    async def general_exception_handler(request: Request, exc: Exception):
-        logger.error(f"Unhandled exception: {exc}", exc_info=True)
-        return JSONResponse(
-            status_code=500,
-            content={"detail": "Internal server error", "message": "An unexpected error occurred"},
-        )
+    register_exception_handlers(app)
 
 
     # Create the main Gradio UI as a placeholder
