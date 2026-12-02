@@ -185,7 +185,7 @@ class AnalyzeCommand(Command):
         if not head_branch:
             if repo_ops is not None:
                 stdout, _, rc = await repo_ops.run_command(
-                    ["rev-parse", "--abbrev-ref", "HEAD"]
+                    ["git", "rev-parse", "--abbrev-ref", "HEAD"]
                 )
                 if rc == 0:
                     head_branch = stdout.strip()

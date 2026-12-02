@@ -24,11 +24,19 @@ def _clean_arg(argument: str) -> str:
     return match.group(0)
 
 
-def run_cmd(cmd):
-    # Every element is passed through the allowlist and the matched text is what reaches
-    # subprocess.run; shlex.quote() does not help because the analyzer cannot see through
-    # it, and a boolean is_valid_branch_name() leaves the original string tainted.
-    safe_cmd = [_clean_arg(argument) for argument in cmd]
+def run_cmd(cmd, untrusted=()):
+    """Run a command and return its stripped stdout, or None if it failed.
+
+    `cmd` is made of literals written in this file, except the positions listed in
+    `untrusted`, which hold values taken from the command line. Only those are checked
+    against the allowlist: the allowlist forbids a leading "-", and git's own flags
+    ("--", "rev-parse") are literals, so checking every element made every call raise
+    ValueError. The matched text is what reaches subprocess.run.
+    """
+    safe_cmd = [
+        _clean_arg(argument) if index in untrusted else argument
+        for index, argument in enumerate(cmd)
+    ]
     try:
         result = subprocess.run(safe_cmd, capture_output=True, text=True, check=True)
         return result.stdout.strip()
@@ -64,17 +72,19 @@ def main():
         sys.exit(1)
     
     # Get the latest commit of the primary branch
-    primary_commit = run_cmd(["git", "rev-parse", "--", p_branch])
+    # No "--" here: for rev-parse it ends options and makes everything after it a
+    # path, so it echoed the branch name instead of resolving it ("--\nmain").
+    primary_commit = run_cmd(["git", "rev-parse", p_branch], untrusted={2})
     if not primary_commit:
         sys.exit(1)
         
     # Get the latest commit of the feature branch
-    feature_commit = run_cmd(["git", "rev-parse", "--", f_branch])
+    feature_commit = run_cmd(["git", "rev-parse", f_branch], untrusted={2})
     if not feature_commit:
         sys.exit(1)
 
     # Find the merge base
-    merge_base = run_cmd(["git", "merge-base", "--", p_branch, f_branch])
+    merge_base = run_cmd(["git", "merge-base", "--", p_branch, f_branch], untrusted={3, 4})
     if not merge_base:
         sys.exit(1)
         
