@@ -9,7 +9,10 @@ from datetime import datetime
 import requests
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+import os
+from pathlib import Path
 from pydantic import ValidationError
 from .core.module_manager import ModuleManager
 from .core.audit_logger import audit_logger, AuditEventType, AuditSeverity
@@ -608,10 +611,6 @@ def create_app():
 
     register_exception_handlers(app)
 
-    @app.get("/")
-    async def root():
-        """Redirect root to Gradio UI."""
-        return RedirectResponse(url="/ui")
 
     # Create the main Gradio UI as a placeholder
     # Modules will add their own tabs and components to this.
@@ -683,6 +682,39 @@ def create_app():
     # Mount the Gradio UI onto the FastAPI app
     # This makes the UI accessible at the '/ui' endpoint
     gr.mount_gradio_app(app, gradio_app, path="/ui")
+
+    # Serve the built React frontend when it is present (Render/static deployment).
+    # Without a build, "/" keeps its historical redirect to the Gradio UI.
+    static_dir = Path(os.getcwd()) / "static" / "dist"
+    if static_dir.is_dir():
+        logger.info(f"Serving static frontend from {static_dir}")
+        assets_dir = static_dir / "assets"
+        if assets_dir.is_dir():
+            app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
+
+        @app.get("/")
+        async def root():
+            """Serve the built frontend index."""
+            return FileResponse(str(static_dir / "index.html"))
+
+        @app.get("/{full_path:path}")
+        async def spa_catch_all(full_path: str):
+            """Serve static files for SPA routes, falling back to index.html."""
+            if full_path.startswith(("api", "ui")):
+                raise HTTPException(status_code=404, detail="Not found")
+            resolved_root = static_dir.resolve()
+            requested = (resolved_root / full_path.lstrip("/")).resolve()
+            if not requested.is_relative_to(resolved_root):
+                logger.warning(f"Rejected path escaping static dir: {full_path!r}")
+                raise HTTPException(status_code=403, detail="Access denied")
+            if requested.is_file():
+                return FileResponse(str(requested))
+            return FileResponse(str(resolved_root / "index.html"))
+    else:
+        @app.get("/")
+        async def root():
+            """Redirect root to Gradio UI."""
+            return RedirectResponse(url="/ui")
 
     logger.info("Application creation complete. FastAPI and Gradio are integrated.")
     return app
